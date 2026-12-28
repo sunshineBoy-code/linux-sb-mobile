@@ -2,7 +2,6 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   BackHandler,
   Platform,
-  Share,
   StyleSheet,
   Text,
   useColorScheme,
@@ -18,12 +17,11 @@ import type {
   WebViewMessageEvent,
   WebViewNavigation,
 } from 'react-native-webview/lib/WebViewTypes';
-import { BottomBar, type CommunityTab } from './src/components/BottomBar';
 import { ErrorView } from './src/components/ErrorView';
+import { FloatingMenuButton } from './src/components/FloatingMenuButton';
 import { ImageViewerModal } from './src/components/ImageViewerModal';
 import { SettingsModal } from './src/components/SettingsModal';
 import { showToast, ToastHost } from './src/components/ToastHost';
-import { TopBar } from './src/components/TopBar';
 import { UpdateModal } from './src/components/UpdateModal';
 import {
   buildBeforeLoadScript,
@@ -31,6 +29,7 @@ import {
   SCROLL_TO_TOP_SCRIPT,
 } from './src/config/injectedScripts';
 import { isInternalUrl } from './src/config/site';
+import { buildSkinPalette, getPureSbSkin } from './src/config/themes';
 import {
   checkForUpdates,
   fetchReleaseHistory,
@@ -45,40 +44,6 @@ import {
   type UserPreferences,
 } from './src/storage/preferences';
 import { DARK_PALETTE, LIGHT_PALETTE } from './src/theme/colors';
-
-interface DiscoveredRoutes {
-  newPost: string;
-  notifications: string;
-  search: string;
-  profile: string;
-}
-
-function inferActiveTab(url: string, baseUrl: string): CommunityTab {
-  const lower = url.toLowerCase();
-  if (lower.includes('tab=notifications') || lower.includes('/notifications')) {
-    return 'notifications';
-  }
-  if (lower.includes('/search')) {
-    return 'search';
-  }
-  if (
-    lower.includes('/topic_edit') ||
-    lower.includes('/create') ||
-    lower.includes('/new') ||
-    lower.includes('/post/new')
-  ) {
-    return 'newPost';
-  }
-  if (lower.includes('/user/') || lower.includes('/login')) {
-    return 'profile';
-  }
-  const cleanUrl = url.replace(/\/$/, '');
-  const cleanBase = baseUrl.replace(/\/$/, '');
-  if (cleanUrl === cleanBase || cleanUrl.startsWith(`${cleanBase}/?`)) {
-    return 'home';
-  }
-  return 'home';
-}
 
 function resolveDeepLinkUrl(rawUrl: string, baseUrl: string): string | null {
   if (!rawUrl) return null;
@@ -111,13 +76,6 @@ function MainScreen() {
   const [sourceUrl, setSourceUrl] = useState(DEFAULT_PREFERENCES.baseUrl);
   const [currentUrl, setCurrentUrl] = useState(DEFAULT_PREFERENCES.baseUrl);
   const [pageTitle, setPageTitle] = useState('烧饼社区');
-  const [unreadCount, setUnreadCount] = useState(0);
-  const [routes, setRoutes] = useState<DiscoveredRoutes>({
-    newPost: '',
-    notifications: '',
-    search: '',
-    profile: '',
-  });
 
   const [canGoBack, setCanGoBack] = useState(false);
   const [isLoading, setIsLoading] = useState(true);
@@ -125,14 +83,12 @@ function MainScreen() {
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [settingsVisible, setSettingsVisible] = useState(false);
 
-  // 原生图片大图预览（支持手势滑切、双击放大与保存相册）
   const [imagePreview, setImagePreview] = useState<{
     visible: boolean;
     urls: string[];
     index: number;
   }>({ visible: false, urls: [], index: 0 });
 
-  // 更新与日志弹窗（支持 Android 软件内带进度条下载安装）
   const [updateModalVisible, setUpdateModalVisible] = useState(false);
   const [updateModalMode, setUpdateModalMode] = useState<'update' | 'changelog'>(
     'changelog'
@@ -150,7 +106,6 @@ function MainScreen() {
       setCurrentUrl(loaded.baseUrl);
       setPrefsReady(true);
 
-      // 启动时静默检查一次更新
       checkForUpdates().then((result) => {
         if (result.latestRelease) {
           setLatestRelease(result.latestRelease);
@@ -179,7 +134,6 @@ function MainScreen() {
     }
   }, []);
 
-  // 系统级 Deep Link 监听（支持 https://linux.sb/topic/xxx 与 linuxsb://topic/xxx）
   useEffect(() => {
     if (!prefsReady) return;
     const handleDeepLink = (url: string | null) => {
@@ -195,35 +149,32 @@ function MainScreen() {
     return () => sub.remove();
   }, [navigateWeb, prefs.baseUrl, prefsReady]);
 
+  const activeSkin = useMemo(
+    () => getPureSbSkin(prefs.pureSbStyle),
+    [prefs.pureSbStyle]
+  );
+
   const isDark =
+    Boolean(activeSkin.darkOnly) ||
     prefs.themeMode === 'dark' ||
     (prefs.themeMode === 'system' && systemScheme === 'dark');
-  const palette = isDark ? DARK_PALETTE : LIGHT_PALETTE;
 
-  const activeTab = useMemo(
-    () => inferActiveTab(currentUrl, prefs.baseUrl),
-    [currentUrl, prefs.baseUrl]
+  const palette = useMemo(
+    () =>
+      buildSkinPalette(
+        isDark ? DARK_PALETTE : LIGHT_PALETTE,
+        prefs.pureSbStyle,
+        isDark
+      ),
+    [isDark, prefs.pureSbStyle]
   );
 
   const scriptOptions = useMemo(
     () => ({
       isDark,
-      enablePureSbTheme: prefs.enablePureSbTheme,
       pureSbStyle: prefs.pureSbStyle,
-      hidePromo: prefs.hidePromo,
-      fontScale: prefs.fontScale,
-      enableEnhancements: prefs.enableEnhancements,
-      forceWebDark: prefs.forceWebDark,
     }),
-    [
-      isDark,
-      prefs.enablePureSbTheme,
-      prefs.pureSbStyle,
-      prefs.hidePromo,
-      prefs.fontScale,
-      prefs.enableEnhancements,
-      prefs.forceWebDark,
-    ]
+    [isDark, prefs.pureSbStyle]
   );
 
   const beforeLoadScript = useMemo(
@@ -236,7 +187,7 @@ function MainScreen() {
     [scriptOptions]
   );
 
-  // 主题、字号或开关变化时实时重新注入
+  // 主题切换时立即注入生效，无需刷新页面
   useEffect(() => {
     if (prefsReady && webViewRef.current) {
       webViewRef.current.injectJavaScript(injectedScript);
@@ -289,36 +240,6 @@ function MainScreen() {
     });
   }, []);
 
-  const handleSelectTab = useCallback(
-    (tab: CommunityTab) => {
-      const base = prefs.baseUrl.replace(/\/$/, '');
-      if (tab === 'home') {
-        if (currentUrl.replace(/\/$/, '') === base) {
-          webViewRef.current?.injectJavaScript(SCROLL_TO_TOP_SCRIPT);
-        } else {
-          navigateWeb(base);
-        }
-        return;
-      }
-      if (tab === 'search') {
-        navigateWeb(routes.search || `${base}/search`);
-        return;
-      }
-      if (tab === 'newPost') {
-        navigateWeb(routes.newPost || `${base}/topic_edit`);
-        return;
-      }
-      if (tab === 'notifications') {
-        navigateWeb(routes.notifications || `${base}/notifications`);
-        return;
-      }
-      if (tab === 'profile') {
-        navigateWeb(routes.profile || `${base}/login`);
-      }
-    },
-    [currentUrl, navigateWeb, prefs.baseUrl, routes]
-  );
-
   const handleNavigationStateChange = useCallback((navState: WebViewNavigation) => {
     setCanGoBack(navState.canGoBack);
     if (navState.url) {
@@ -345,47 +266,25 @@ function MainScreen() {
       }
 
       const isMainFrame = request.isTopFrame !== false;
-      if (
-        isMainFrame &&
-        prefs.openExternalInBrowser &&
-        !isInternalUrl(url, prefs.baseUrl)
-      ) {
+      if (isMainFrame && !isInternalUrl(url, prefs.baseUrl)) {
         Linking.openURL(url).catch(() => {});
         return false;
       }
 
       return true;
     },
-    [prefs.baseUrl, prefs.openExternalInBrowser]
+    [prefs.baseUrl]
   );
 
   const handleMessage = useCallback((event: WebViewMessageEvent) => {
     try {
       const data = JSON.parse(event.nativeEvent.data) as {
         type?: string;
-        title?: string;
-        unreadCount?: number;
-        routes?: Partial<DiscoveredRoutes>;
         urls?: string[];
         index?: number;
       };
 
-      if (data.type === 'SITE_STATE') {
-        if (data.title) {
-          setPageTitle(data.title);
-        }
-        if (typeof data.unreadCount === 'number') {
-          setUnreadCount(data.unreadCount);
-        }
-        if (data.routes) {
-          setRoutes((prev) => ({
-            newPost: data.routes?.newPost || prev.newPost,
-            notifications: data.routes?.notifications || prev.notifications,
-            search: data.routes?.search || prev.search,
-            profile: data.routes?.profile || prev.profile,
-          }));
-        }
-      } else if (
+      if (
         data.type === 'IMAGE_PREVIEW' &&
         Array.isArray(data.urls) &&
         data.urls.length > 0
@@ -401,23 +300,10 @@ function MainScreen() {
     }
   }, []);
 
-  const handleReloadOrStop = useCallback(() => {
-    if (isLoading) {
-      webViewRef.current?.stopLoading();
-      setIsLoading(false);
-    } else {
-      setErrorMessage(null);
-      webViewRef.current?.reload();
-    }
-  }, [isLoading]);
-
-  const handleShare = useCallback(() => {
-    Share.share({
-      title: pageTitle,
-      message: `${pageTitle}\n${currentUrl}`,
-      url: currentUrl,
-    }).catch(() => {});
-  }, [currentUrl, pageTitle]);
+  const handleReload = useCallback(() => {
+    setErrorMessage(null);
+    webViewRef.current?.reload();
+  }, []);
 
   const handleOpenExternal = useCallback(() => {
     Linking.openURL(currentUrl || prefs.baseUrl).catch(() => {});
@@ -475,41 +361,27 @@ function MainScreen() {
 
   return (
     <SafeAreaView
-      style={[styles.safeArea, { backgroundColor: palette.surface }]}
-      edges={['top']}
+      style={[styles.safeArea, { backgroundColor: palette.background }]}
+      edges={['top', 'bottom']}
     >
       <StatusBar style={isDark ? 'light' : 'dark'} />
 
-      {/* 顶部原生操作栏 */}
-      <TopBar
-        palette={palette}
-        title={pageTitle}
-        canGoBack={canGoBack}
-        isLoading={isLoading}
-        hasUpdateBadge={hasUpdate}
-        onGoBack={() => webViewRef.current?.goBack()}
-        onTitlePress={handleScrollToTop}
-        onReloadOrStop={handleReloadOrStop}
-        onOpenSettings={() => setSettingsVisible(true)}
-      />
-
-      {/* 顶部细进度条 */}
-      <View style={[styles.progressTrack, { backgroundColor: palette.border }]}>
-        {isLoading && progress > 0 && progress < 1 ? (
-          <View
-            style={[
-              styles.progressFill,
-              {
-                width: `${Math.round(progress * 100)}%`,
-                backgroundColor: palette.accent,
-              },
-            ]}
-          />
-        ) : null}
-      </View>
-
-      {/* 主体 WebView（使用系统原生浏览器内核与真实 UA，避免触发风控） */}
+      {/* 沉浸全屏 WebView */}
       <View style={[styles.webContainer, { backgroundColor: palette.background }]}>
+        {isLoading && progress > 0 && progress < 1 ? (
+          <View style={styles.progressOverlay} pointerEvents="none">
+            <View
+              style={[
+                styles.progressFill,
+                {
+                  width: `${Math.round(progress * 100)}%`,
+                  backgroundColor: palette.accent,
+                },
+              ]}
+            />
+          </View>
+        ) : null}
+
         {prefsReady ? (
           <WebView<{}>
             key={webViewKey}
@@ -558,26 +430,22 @@ function MainScreen() {
             palette={palette}
             message={errorMessage}
             currentUrl={currentUrl}
-            onRetry={() => {
-              setErrorMessage(null);
-              webViewRef.current?.reload();
-            }}
+            onRetry={handleReload}
             onOpenExternal={handleOpenExternal}
           />
         ) : null}
       </View>
 
-      {/* 底部原生社区 Tab 栏 */}
-      <BottomBar
+      {/* 边缘半透明可拖动悬浮球 */}
+      <FloatingMenuButton
         palette={palette}
-        activeTab={activeTab}
-        unreadCount={unreadCount}
-        onSelectTab={handleSelectTab}
+        hasUpdateBadge={hasUpdate}
+        onPress={() => setSettingsVisible(true)}
       />
 
       <ToastHost palette={palette} />
 
-      {/* 设置与主题抽屉 */}
+      {/* 极简设置与 PureSB 主题抽屉 */}
       <SettingsModal
         visible={settingsVisible}
         palette={palette}
@@ -588,9 +456,9 @@ function MainScreen() {
         prefs={prefs}
         onClose={() => setSettingsVisible(false)}
         onUpdatePrefs={handleUpdatePrefs}
-        onShare={handleShare}
-        onOpenExternal={handleOpenExternal}
+        onReload={handleReload}
         onScrollToTop={handleScrollToTop}
+        onOpenExternal={handleOpenExternal}
         onClearCache={handleClearCache}
         onOpenChangelog={handleOpenChangelog}
       />
@@ -635,17 +503,20 @@ const styles = StyleSheet.create({
   safeArea: {
     flex: 1,
   },
-  progressTrack: {
-    height: 2,
-    width: '100%',
-    overflow: 'hidden',
-  },
-  progressFill: {
-    height: '100%',
-  },
   webContainer: {
     flex: 1,
     position: 'relative',
+  },
+  progressOverlay: {
+    position: 'absolute',
+    top: 0,
+    left: 0,
+    right: 0,
+    height: 2,
+    zIndex: 20,
+  },
+  progressFill: {
+    height: '100%',
   },
   webview: {
     flex: 1,

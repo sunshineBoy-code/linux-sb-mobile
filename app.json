@@ -3,7 +3,7 @@
     "name": "烧饼社区",
     "slug": "linux-sb-mobile",
     "scheme": "linuxsb",
-    "version": "0.0.1",
+    "version": "0.0.2",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
     "userInterfaceStyle": "automatic",

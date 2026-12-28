@@ -1,108 +1,64 @@
 import { PURE_SB_CSS } from './pureSbCss';
-import type { FontScale, PureSbStyle } from '../storage/preferences';
+import { getPureSbSkin } from './themes';
+import type { PureSbStyle } from '../storage/preferences';
 
 export interface InjectedScriptOptions {
   isDark: boolean;
-  enablePureSbTheme: boolean;
   pureSbStyle: PureSbStyle;
-  hidePromo: boolean;
-  fontScale: FontScale;
-  enableEnhancements: boolean;
-  forceWebDark: boolean;
-}
-
-const FONT_SCALE_MAP: Record<FontScale, string> = {
-  small: '93%',
-  normal: '100%',
-  large: '112%',
-};
-
-function buildCombinedCss(options: InjectedScriptOptions): string {
-  const {
-    enablePureSbTheme,
-    hidePromo,
-    fontScale,
-    enableEnhancements,
-    forceWebDark,
-  } = options;
-
-  const fontSizePercent = FONT_SCALE_MAP[fontScale] || '100%';
-
-  const mobileBaseCss = enableEnhancements
-    ? `
-      html {
-        font-size: ${fontSizePercent} !important;
-      }
-      html, body {
-        max-width: 100vw !important;
-        overflow-x: hidden !important;
-        -webkit-text-size-adjust: 100% !important;
-        -webkit-tap-highlight-color: transparent;
-      }
-      img, video, iframe {
-        max-width: 100% !important;
-        height: auto;
-      }
-      pre, code {
-        max-width: 100% !important;
-        overflow-x: auto !important;
-        -webkit-overflow-scrolling: touch;
-      }
-      footer,
-      .footer,
-      footer.footer,
-      .mobile-bottom-nav,
-      .bottom-nav,
-      .mobile-tabbar,
-      nav.mobile-nav {
-        display: none !important;
-        visibility: hidden !important;
-        height: 0 !important;
-        overflow: hidden !important;
-      }
-    `
-    : '';
-
-  const promoCss = hidePromo
-    ? `
-      .sidebar-promotions-wrap,
-      .promotion-card,
-      .ad-banner {
-        display: none !important;
-      }
-    `
-    : '';
-
-  const darkFallbackCss =
-    forceWebDark && !enablePureSbTheme
-      ? `
-        html {
-          filter: invert(0.92) hue-rotate(180deg) !important;
-          background-color: #111 !important;
-        }
-        img, video, picture, canvas, svg, [style*="background-image"] {
-          filter: invert(1) hue-rotate(180deg) !important;
-        }
-      `
-      : '';
-
-  const themeCss = enablePureSbTheme ? PURE_SB_CSS : '';
-  return `${themeCss}\n${mobileBaseCss}\n${promoCss}\n${darkFallbackCss}`.trim();
 }
 
 /**
- * 在页面首帧渲染之前注入（injectedJavaScriptBeforeContentLoaded）：
- * 防止切换菜单/页面时闪现站内自带底部导航栏、页脚或未应用主题的原始样式（FOUC）。
+ * 移动端基础排版保护：
+ * - 绝不隐藏站点自带的移动端顶栏、底栏或弹窗
+ * - 修正帖子作者徽章在窄屏下的换行，防止右侧被裁切
+ */
+const MOBILE_SAFE_CSS = `
+  html, body {
+    max-width: 100vw !important;
+    overflow-x: hidden !important;
+    -webkit-tap-highlight-color: transparent;
+  }
+  img, video, iframe {
+    max-width: 100% !important;
+    height: auto;
+  }
+  pre, code {
+    max-width: 100% !important;
+    overflow-x: auto !important;
+    -webkit-overflow-scrolling: touch;
+  }
+  .post-header,
+  .post-author-row,
+  .post-meta,
+  .topic-author-meta {
+    flex-wrap: wrap !important;
+    max-width: 100% !important;
+  }
+`;
+
+function buildCombinedCss(options: InjectedScriptOptions): string {
+  const { pureSbStyle } = options;
+  if (pureSbStyle === 'native') {
+    return MOBILE_SAFE_CSS.trim();
+  }
+  return `${PURE_SB_CSS}\n${MOBILE_SAFE_CSS}`.trim();
+}
+
+/**
+ * 页面首帧渲染前注入（防止 PureSB 主题闪屏）
  */
 export function buildBeforeLoadScript(options: InjectedScriptOptions): string {
-  const { isDark, enablePureSbTheme, pureSbStyle } = options;
+  const { isDark, pureSbStyle } = options;
+  const skin = getPureSbSkin(pureSbStyle);
+  const enablePureSb = pureSbStyle !== 'native';
+  const appearance = skin.darkOnly || isDark ? 'dark' : 'light';
   const combinedCss = buildCombinedCss(options);
 
   return `
     (function() {
-      var enablePureSb = ${JSON.stringify(enablePureSbTheme)};
+      var enablePureSb = ${JSON.stringify(enablePureSb)};
       var pureSbStyle = ${JSON.stringify(pureSbStyle)};
-      var appearance = ${JSON.stringify(isDark ? 'dark' : 'light')};
+      var appearance = ${JSON.stringify(appearance)};
       var cssText = ${JSON.stringify(combinedCss)};
 
       function applyStyleEarly() {
@@ -119,6 +75,7 @@ export function buildBeforeLoadScript(options: InjectedScriptOptions): string {
             root.classList.remove('lsb-apple-enabled');
             root.removeAttribute('data-lsb-theme');
             root.removeAttribute('data-lsb-appearance');
+            root.removeAttribute('data-lsb-glass');
           }
 
           var STYLE_ID = 'lsb-mobile-enhanced-style';
@@ -150,22 +107,24 @@ export function buildBeforeLoadScript(options: InjectedScriptOptions): string {
 }
 
 /**
- * 页面加载完成后及偏好变更时注入：
- * 1. 实时更新主题、字号、隐藏规则
- * 2. 拦截帖子内图片点击，唤起原生大图预览与保存
- * 3. 零额外请求的 DOM 同步：自动探测发帖/通知/搜索/个人主页链接与未读红点数
+ * 页面加载完成后及主题切换时注入：
+ * 1. 实时切换 PureSB 皮肤（无需刷新页面）
+ * 2. 拦截帖子正文图片点击，唤起原生大图预览与保存
  */
 export function buildInjectedScript(options: InjectedScriptOptions): string {
-  const { isDark, enablePureSbTheme, pureSbStyle } = options;
+  const { isDark, pureSbStyle } = options;
+  const skin = getPureSbSkin(pureSbStyle);
+  const enablePureSb = pureSbStyle !== 'native';
+  const appearance = skin.darkOnly || isDark ? 'dark' : 'light';
   const combinedCss = buildCombinedCss(options);
 
   return `
     (function() {
       try {
         var root = document.documentElement;
-        var enablePureSb = ${JSON.stringify(enablePureSbTheme)};
+        var enablePureSb = ${JSON.stringify(enablePureSb)};
         var pureSbStyle = ${JSON.stringify(pureSbStyle)};
-        var appearance = ${JSON.stringify(isDark ? 'dark' : 'light')};
+        var appearance = ${JSON.stringify(appearance)};
 
         if (enablePureSb) {
           root.classList.add('lsb-apple-enabled');
@@ -176,6 +135,7 @@ export function buildInjectedScript(options: InjectedScriptOptions): string {
           root.classList.remove('lsb-apple-enabled');
           root.removeAttribute('data-lsb-theme');
           root.removeAttribute('data-lsb-appearance');
+          root.removeAttribute('data-lsb-glass');
         }
 
         var STYLE_ID = 'lsb-mobile-enhanced-style';
@@ -199,73 +159,6 @@ export function buildInjectedScript(options: InjectedScriptOptions): string {
           }
         }
 
-        function toAbsolute(href) {
-          if (!href) return '';
-          try {
-            return new URL(href, window.location.origin).href;
-          } catch (e) {
-            return '';
-          }
-        }
-
-        function syncSiteState() {
-          var newPostEl =
-            document.querySelector('a.btn-post:not(.notify-link)') ||
-            document.querySelector('a[href*="/topic_edit"], a[href*="/post/create"], a[href*="/topic/create"], a[href*="/new"]');
-          var notifyEl =
-            document.querySelector('a.notify-link') ||
-            document.querySelector('a[href*="tab=notifications"], a[href*="/notifications"]');
-          var searchForm = document.querySelector('form.meilisearch-search-top-form, form[action*="search"]');
-          var searchLink = document.querySelector('a[href*="/search"]');
-          var profileEl =
-            document.querySelector('.user-card a[href*="/user/"]') ||
-            document.querySelector('.top a[href*="/user/"]');
-
-          var unreadCount = 0;
-          if (notifyEl) {
-            var badge = notifyEl.querySelector('.badge, .count, .unread-count, .notify-count, sup, span');
-            var rawText = (badge ? badge.textContent : notifyEl.textContent) || '';
-            var match = rawText.match(/\\d+/);
-            if (match) {
-              unreadCount = parseInt(match[0], 10) || 0;
-            }
-          }
-
-          postMsg({
-            type: 'SITE_STATE',
-            title: document.title || '',
-            url: window.location.href || '',
-            unreadCount: unreadCount,
-            routes: {
-              newPost: newPostEl ? toAbsolute(newPostEl.getAttribute('href')) : '',
-              notifications: notifyEl ? toAbsolute(notifyEl.getAttribute('href')) : '',
-              search: searchLink
-                ? toAbsolute(searchLink.getAttribute('href'))
-                : (searchForm ? toAbsolute(searchForm.getAttribute('action')) : ''),
-              profile: profileEl ? toAbsolute(profileEl.getAttribute('href')) : ''
-            }
-          });
-        }
-
-        syncSiteState();
-
-        // 零额外请求：通过轻量 MutationObserver 监听未读数和标题变化
-        if (!window.__lsbStateObserverBound) {
-          window.__lsbStateObserverBound = true;
-          var syncTimer = null;
-          var obs = new MutationObserver(function() {
-            if (syncTimer) return;
-            syncTimer = setTimeout(function() {
-              syncTimer = null;
-              syncSiteState();
-            }, 600);
-          });
-          if (document.body) {
-            obs.observe(document.body, { childList: true, subtree: true, characterData: true });
-          }
-        }
-
-        // 拦截帖子正文图片点击，唤起原生大图预览与保存
         if (!window.__lsbImagePreviewBound) {
           window.__lsbImagePreviewBound = true;
           document.addEventListener('click', function(e) {

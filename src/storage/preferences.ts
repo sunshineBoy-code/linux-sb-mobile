@@ -2,34 +2,28 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import { DEFAULT_BASE_URL } from '../config/site';
 
 export type ThemeMode = 'system' | 'light' | 'dark';
-export type PureSbStyle = 'apple' | 'paper' | 'brutal' | 'morandi';
-export type FontScale = 'small' | 'normal' | 'large';
+export type PureSbStyle =
+  | 'native'
+  | 'apple'
+  | 'paper'
+  | 'brutal'
+  | 'morandi'
+  | 'linear'
+  | 'vscode';
 
 export interface UserPreferences {
   baseUrl: string;
   themeMode: ThemeMode;
-  enablePureSbTheme: boolean;
   pureSbStyle: PureSbStyle;
-  hidePromo: boolean;
-  fontScale: FontScale;
-  enableEnhancements: boolean;
-  openExternalInBrowser: boolean;
-  forceWebDark: boolean;
   ignoredUpdateVersion: string | null;
 }
 
-const STORAGE_KEY = 'linux_sb_mobile_prefs_v2';
+const STORAGE_KEY = 'linux_sb_mobile_prefs_v3';
 
 export const DEFAULT_PREFERENCES: UserPreferences = {
   baseUrl: DEFAULT_BASE_URL,
   themeMode: 'system',
-  enablePureSbTheme: true,
-  pureSbStyle: 'apple',
-  hidePromo: true,
-  fontScale: 'normal',
-  enableEnhancements: true,
-  openExternalInBrowser: true,
-  forceWebDark: false,
+  pureSbStyle: 'native',
   ignoredUpdateVersion: null,
 };
 

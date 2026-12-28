@@ -27,6 +27,21 @@ export interface UpdateCheckResult {
  */
 export const LOCAL_CHANGELOG: ReleaseInfo[] = [
   {
+    version: '0.0.2',
+    tagName: 'v0.0.2',
+    title: 'v0.0.2 — 沉浸全屏架构、边缘悬浮球与 7 套 PureSB 主题',
+    changelog: [
+      '- 改为方案 A 沉浸全屏布局：移除 App 原生顶栏与底栏，彻底消除双顶栏/双底栏与站内弹窗遮挡问题',
+      '- 新增边缘半透明可拖动悬浮球，轻点打开极简设置与主题面板，松手自动贴靠屏幕边缘',
+      '- 完整接入 7 套 PureSB 主题搭配：原生主题、Apple 极简、纸墨护眼、新粗野潮玩、莫兰迪 M3、极客暗黑、VS Code 终端，实时切换免刷新',
+      '- 状态栏与底部安全区随当前主题自动融色，并修复帖子详情页作者徽章在窄屏下被裁切的问题',
+      '- 精简设置抽屉，去除冗余开关，保留最常用的快捷操作、主题切换、深浅色与软件内更新',
+    ].join('\n'),
+    publishedAt: '2026-12-28',
+    htmlUrl: `https://github.com/${GITHUB_REPO}/releases`,
+    downloadUrl: `https://github.com/${GITHUB_REPO}/releases`,
+  },
+  {
     version: '0.0.1',
     tagName: 'v0.0.1',
     title: 'v0.0.1 — 烧饼社区移动端首个 WebView 增强版',
@@ -45,7 +60,7 @@ export const LOCAL_CHANGELOG: ReleaseInfo[] = [
 ];
 
 export function getCurrentVersion(): string {
-  return Constants.expoConfig?.version || '0.0.1';
+  return Constants.expoConfig?.version || '0.0.2';
 }
 
 export function normalizeVersion(v: string): string {

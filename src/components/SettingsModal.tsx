@@ -4,7 +4,6 @@ import {
   Pressable,
   ScrollView,
   StyleSheet,
-  Switch,
   Text,
   TextInput,
   TouchableOpacity,
@@ -13,12 +12,8 @@ import {
 import { Ionicons } from '@expo/vector-icons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { DEFAULT_BASE_URL, normalizeSiteUrl } from '../config/site';
-import type {
-  FontScale,
-  PureSbStyle,
-  ThemeMode,
-  UserPreferences,
-} from '../storage/preferences';
+import { getPureSbSkin, PURESB_SKINS } from '../config/themes';
+import type { ThemeMode, UserPreferences } from '../storage/preferences';
 import type { AppPalette } from '../theme/colors';
 
 interface SettingsModalProps {
@@ -31,9 +26,9 @@ interface SettingsModalProps {
   prefs: UserPreferences;
   onClose: () => void;
   onUpdatePrefs: (next: Partial<UserPreferences>) => void;
-  onShare: () => void;
-  onOpenExternal: () => void;
+  onReload: () => void;
   onScrollToTop: () => void;
+  onOpenExternal: () => void;
   onClearCache: () => void;
   onOpenChangelog: () => void;
 }
@@ -42,19 +37,6 @@ const THEME_OPTIONS: { value: ThemeMode; label: string }[] = [
   { value: 'system', label: '跟随系统' },
   { value: 'light', label: '浅色' },
   { value: 'dark', label: '深色' },
-];
-
-const PURESB_STYLES: { value: PureSbStyle; label: string }[] = [
-  { value: 'apple', label: '苹果风' },
-  { value: 'paper', label: '纸墨风' },
-  { value: 'brutal', label: '极简风' },
-  { value: 'morandi', label: '莫兰迪' },
-];
-
-const FONT_SCALES: { value: FontScale; label: string }[] = [
-  { value: 'small', label: '紧凑' },
-  { value: 'normal', label: '标准' },
-  { value: 'large', label: '大字' },
 ];
 
 export function SettingsModal({
@@ -67,14 +49,15 @@ export function SettingsModal({
   prefs,
   onClose,
   onUpdatePrefs,
-  onShare,
-  onOpenExternal,
+  onReload,
   onScrollToTop,
+  onOpenExternal,
   onClearCache,
   onOpenChangelog,
 }: SettingsModalProps) {
   const insets = useSafeAreaInsets();
   const [siteInput, setSiteInput] = useState(prefs.baseUrl);
+  const activeSkin = getPureSbSkin(prefs.pureSbStyle);
 
   useEffect(() => {
     setSiteInput(prefs.baseUrl);
@@ -123,120 +106,153 @@ export function SettingsModal({
           </View>
 
           <ScrollView showsVerticalScrollIndicator={false}>
-            {/* 快捷操作 */}
+            {/* 常用快捷操作 */}
             <View style={styles.quickGrid}>
               <TouchableOpacity
-                style={[styles.quickItem, { backgroundColor: palette.surface }]}
+                style={[styles.quickItem, { backgroundColor: palette.surfaceSecondary }]}
                 onPress={() => {
                   onClose();
-                  onShare();
+                  onReload();
                 }}
               >
-                <Ionicons name="share-outline" size={22} color={palette.accent} />
-                <Text style={[styles.quickLabel, { color: palette.text }]}>分享链接</Text>
+                <Ionicons name="refresh-outline" size={20} color={palette.accent} />
+                <Text style={[styles.quickLabel, { color: palette.text }]}>刷新</Text>
               </TouchableOpacity>
 
               <TouchableOpacity
-                style={[styles.quickItem, { backgroundColor: palette.surface }]}
-                onPress={() => {
-                  onClose();
-                  onOpenExternal();
-                }}
-              >
-                <Ionicons name="compass-outline" size={22} color={palette.accent} />
-                <Text style={[styles.quickLabel, { color: palette.text }]}>浏览器打开</Text>
-              </TouchableOpacity>
-
-              <TouchableOpacity
-                style={[styles.quickItem, { backgroundColor: palette.surface }]}
+                style={[styles.quickItem, { backgroundColor: palette.surfaceSecondary }]}
                 onPress={() => {
                   onClose();
                   onScrollToTop();
                 }}
               >
-                <Ionicons name="arrow-up-circle-outline" size={22} color={palette.accent} />
-                <Text style={[styles.quickLabel, { color: palette.text }]}>回到顶部</Text>
+                <Ionicons name="arrow-up-circle-outline" size={20} color={palette.accent} />
+                <Text style={[styles.quickLabel, { color: palette.text }]}>回顶部</Text>
               </TouchableOpacity>
 
               <TouchableOpacity
-                style={[styles.quickItem, { backgroundColor: palette.surface }]}
+                style={[styles.quickItem, { backgroundColor: palette.surfaceSecondary }]}
+                onPress={() => {
+                  onClose();
+                  onOpenExternal();
+                }}
+              >
+                <Ionicons name="compass-outline" size={20} color={palette.accent} />
+                <Text style={[styles.quickLabel, { color: palette.text }]}>浏览器</Text>
+              </TouchableOpacity>
+
+              <TouchableOpacity
+                style={[styles.quickItem, { backgroundColor: palette.surfaceSecondary }]}
                 onPress={() => {
                   onClose();
                   onClearCache();
                 }}
               >
-                <Ionicons name="trash-outline" size={22} color={palette.danger} />
-                <Text style={[styles.quickLabel, { color: palette.text }]}>清缓存重载</Text>
+                <Ionicons name="trash-outline" size={20} color={palette.danger} />
+                <Text style={[styles.quickLabel, { color: palette.text }]}>清缓存</Text>
               </TouchableOpacity>
             </View>
 
-            {/* 烧饼主题美化（PureSB） */}
+            {/* PureSB 主题搭配 */}
             <Text style={[styles.sectionTitle, { color: palette.textMuted }]}>
-              烧饼主题美化（PureSB）
+              PureSB 主题搭配
             </Text>
-            <View style={[styles.card, { backgroundColor: palette.surface }]}>
-              <View
-                style={[
-                  styles.row,
-                  !prefs.enablePureSbTheme && styles.rowLast,
-                  { borderBottomColor: palette.border },
-                ]}
-              >
-                <View style={styles.rowText}>
-                  <Text style={[styles.rowTitle, { color: palette.text }]}>
-                    启用烧饼美化主题
-                  </Text>
-                  <Text style={[styles.rowDesc, { color: palette.textMuted }]}>
-                    内置 Apple UI 质感重绘，自动同步深浅色模式
-                  </Text>
-                </View>
-                <Switch
-                  value={prefs.enablePureSbTheme}
-                  onValueChange={(v) => onUpdatePrefs({ enablePureSbTheme: v })}
-                />
-              </View>
-
-              {prefs.enablePureSbTheme ? (
-                <View style={styles.stylePickerWrap}>
-                  {PURESB_STYLES.map((st) => {
-                    const active = prefs.pureSbStyle === st.value;
-                    return (
-                      <TouchableOpacity
-                        key={st.value}
-                        onPress={() => onUpdatePrefs({ pureSbStyle: st.value })}
-                        style={[
-                          styles.styleChip,
-                          {
-                            backgroundColor: active
-                              ? palette.accent
-                              : palette.surfaceElevated,
-                            borderColor: active ? palette.accent : palette.border,
-                          },
-                        ]}
-                      >
-                        <Text
+            <View style={styles.skinGrid}>
+              {PURESB_SKINS.map((skin) => {
+                const active = prefs.pureSbStyle === skin.id;
+                return (
+                  <TouchableOpacity
+                    key={skin.id}
+                    activeOpacity={0.75}
+                    onPress={() => onUpdatePrefs({ pureSbStyle: skin.id })}
+                    style={[
+                      styles.skinCard,
+                      {
+                        backgroundColor: palette.surfaceSecondary,
+                        borderColor: active ? palette.accent : palette.border,
+                        borderWidth: active ? 1.5 : 1,
+                      },
+                    ]}
+                  >
+                    <View style={styles.skinTopRow}>
+                      <View style={styles.swatchWrap}>
+                        <View
                           style={[
-                            styles.styleChipText,
-                            { color: active ? '#FFFFFF' : palette.text },
+                            styles.swatchHalf,
+                            { backgroundColor: skin.swatchPrimary },
+                          ]}
+                        />
+                        <View
+                          style={[
+                            styles.swatchHalf,
+                            { backgroundColor: skin.swatchSecondary },
+                          ]}
+                        />
+                      </View>
+                      {skin.darkOnly ? (
+                        <View
+                          style={[
+                            styles.darkBadge,
+                            { backgroundColor: palette.border },
                           ]}
                         >
-                          {st.label}
-                        </Text>
-                      </TouchableOpacity>
-                    );
-                  })}
-                </View>
-              ) : null}
+                          <Text
+                            style={[
+                              styles.darkBadgeText,
+                              { color: palette.textMuted },
+                            ]}
+                          >
+                            暗黑
+                          </Text>
+                        </View>
+                      ) : null}
+                    </View>
+                    <Text
+                      style={[
+                        styles.skinName,
+                        { color: active ? palette.accent : palette.text },
+                      ]}
+                      numberOfLines={1}
+                    >
+                      {skin.name}
+                    </Text>
+                    <Text
+                      style={[styles.skinDesc, { color: palette.textMuted }]}
+                      numberOfLines={1}
+                    >
+                      {skin.desc}
+                    </Text>
+                  </TouchableOpacity>
+                );
+              })}
             </View>
 
-            {/* 外观与字号 */}
-            <Text style={[styles.sectionTitle, { color: palette.textMuted }]}>外观与字号</Text>
-            <View style={[styles.segmentRow, { backgroundColor: palette.surface }]}>
+            {/* 深浅色模式 */}
+            <View style={styles.modeHeader}>
+              <Text style={[styles.sectionTitle, { color: palette.textMuted }]}>
+                深浅色模式
+              </Text>
+              {activeSkin.darkOnly ? (
+                <Text style={[styles.modeHint, { color: palette.textMuted }]}>
+                  当前皮肤为暗黑专属
+                </Text>
+              ) : null}
+            </View>
+            <View
+              style={[
+                styles.segmentRow,
+                {
+                  backgroundColor: palette.surfaceSecondary,
+                  opacity: activeSkin.darkOnly ? 0.5 : 1,
+                },
+              ]}
+            >
               {THEME_OPTIONS.map((opt) => {
                 const active = prefs.themeMode === opt.value;
                 return (
                   <TouchableOpacity
                     key={opt.value}
+                    disabled={Boolean(activeSkin.darkOnly)}
                     onPress={() => onUpdatePrefs({ themeMode: opt.value })}
                     style={[
                       styles.segmentItem,
@@ -256,78 +272,9 @@ export function SettingsModal({
               })}
             </View>
 
-            <View style={[styles.segmentRow, { backgroundColor: palette.surface }]}>
-              {FONT_SCALES.map((opt) => {
-                const active = prefs.fontScale === opt.value;
-                return (
-                  <TouchableOpacity
-                    key={opt.value}
-                    onPress={() => onUpdatePrefs({ fontScale: opt.value })}
-                    style={[
-                      styles.segmentItem,
-                      active && { backgroundColor: palette.accent },
-                    ]}
-                  >
-                    <Text
-                      style={[
-                        styles.segmentText,
-                        { color: active ? '#FFFFFF' : palette.text },
-                      ]}
-                    >
-                      字号：{opt.label}
-                    </Text>
-                  </TouchableOpacity>
-                );
-              })}
-            </View>
-
-            {/* 浏览增强 */}
-            <Text style={[styles.sectionTitle, { color: palette.textMuted }]}>浏览增强</Text>
-            <View style={[styles.card, { backgroundColor: palette.surface }]}>
-              <View style={[styles.row, { borderBottomColor: palette.border }]}>
-                <View style={styles.rowText}>
-                  <Text style={[styles.rowTitle, { color: palette.text }]}>隐藏推广卡片</Text>
-                  <Text style={[styles.rowDesc, { color: palette.textMuted }]}>
-                    精简页面，隐藏侧栏推广与广告块
-                  </Text>
-                </View>
-                <Switch
-                  value={prefs.hidePromo}
-                  onValueChange={(v) => onUpdatePrefs({ hidePromo: v })}
-                />
-              </View>
-
-              <View style={[styles.row, { borderBottomColor: palette.border }]}>
-                <View style={styles.rowText}>
-                  <Text style={[styles.rowTitle, { color: palette.text }]}>移动端排版优化</Text>
-                  <Text style={[styles.rowDesc, { color: palette.textMuted }]}>
-                    防横向溢出、隐藏冗余页脚、优化代码块滚动
-                  </Text>
-                </View>
-                <Switch
-                  value={prefs.enableEnhancements}
-                  onValueChange={(v) => onUpdatePrefs({ enableEnhancements: v })}
-                />
-              </View>
-
-              <View style={[styles.row, styles.rowLast]}>
-                <View style={styles.rowText}>
-                  <Text style={[styles.rowTitle, { color: palette.text }]}>外链用系统浏览器打开</Text>
-                  <Text style={[styles.rowDesc, { color: palette.textMuted }]}>
-                    非社区域名自动跳转至系统浏览器
-                  </Text>
-                </View>
-                <Switch
-                  value={prefs.openExternalInBrowser}
-                  onValueChange={(v) => onUpdatePrefs({ openExternalInBrowser: v })}
-                />
-              </View>
-            </View>
-
-            {/* 应用更新与日志 */}
-            <Text style={[styles.sectionTitle, { color: palette.textMuted }]}>版本与更新</Text>
+            {/* 检查更新 */}
             <TouchableOpacity
-              style={[styles.updateCard, { backgroundColor: palette.surface }]}
+              style={[styles.updateCard, { backgroundColor: palette.surfaceSecondary }]}
               onPress={() => {
                 onClose();
                 onOpenChangelog();
@@ -336,7 +283,7 @@ export function SettingsModal({
               <View style={styles.rowText}>
                 <View style={styles.updateTitleRow}>
                   <Text style={[styles.rowTitle, { color: palette.text }]}>
-                    检查更新与更新日志
+                    版本与更新
                   </Text>
                   {hasUpdate ? (
                     <View style={[styles.newPill, { backgroundColor: palette.danger }]}>
@@ -345,17 +292,17 @@ export function SettingsModal({
                   ) : null}
                 </View>
                 <Text style={[styles.rowDesc, { color: palette.textMuted }]}>
-                  当前版本 v{currentVersion} · 点击查看更新日志与检测新版本
+                  当前 v{currentVersion} · 点击检查更新与查看日志
                 </Text>
               </View>
               <Ionicons name="chevron-forward" size={18} color={palette.textMuted} />
             </TouchableOpacity>
 
-            {/* 站点地址配置 */}
+            {/* 站点地址 */}
             <Text style={[styles.sectionTitle, { color: palette.textMuted }]}>
               站点地址（支持镜像域名）
             </Text>
-            <View style={[styles.siteBox, { backgroundColor: palette.surface }]}>
+            <View style={[styles.siteBox, { backgroundColor: palette.surfaceSecondary }]}>
               <TextInput
                 value={siteInput}
                 onChangeText={setSiteInput}
@@ -366,7 +313,11 @@ export function SettingsModal({
                 keyboardType="url"
                 style={[
                   styles.input,
-                  { color: palette.text, borderColor: palette.border },
+                  {
+                    color: palette.text,
+                    borderColor: palette.border,
+                    backgroundColor: palette.surface,
+                  },
                 ]}
               />
               <View style={styles.siteActions}>
@@ -384,7 +335,7 @@ export function SettingsModal({
                   onPress={handleApplySite}
                   style={[styles.siteBtn, { backgroundColor: palette.accent }]}
                 >
-                  <Text style={[styles.siteBtnText, { color: '#FFFFFF' }]}>保存并打开</Text>
+                  <Text style={[styles.siteBtnText, { color: '#FFFFFF' }]}>保存</Text>
                 </TouchableOpacity>
               </View>
             </View>
@@ -406,37 +357,37 @@ const styles = StyleSheet.create({
     left: 0,
     right: 0,
     bottom: 0,
-    backgroundColor: 'rgba(0,0,0,0.45)',
+    backgroundColor: 'rgba(0,0,0,0.42)',
   },
   sheet: {
     borderTopLeftRadius: 20,
     borderTopRightRadius: 20,
-    paddingHorizontal: 18,
+    paddingHorizontal: 16,
     paddingTop: 10,
     maxHeight: '86%',
   },
   handle: {
-    width: 38,
+    width: 36,
     height: 4,
     borderRadius: 2,
     alignSelf: 'center',
-    marginBottom: 12,
+    marginBottom: 10,
   },
   header: {
     flexDirection: 'row',
     alignItems: 'center',
-    marginBottom: 14,
+    marginBottom: 12,
   },
   headerText: {
     flex: 1,
     marginRight: 10,
   },
   title: {
-    fontSize: 16,
+    fontSize: 15.5,
     fontWeight: '700',
   },
   subtitle: {
-    fontSize: 12,
+    fontSize: 11.5,
     marginTop: 2,
   },
   closeBtn: {
@@ -452,9 +403,9 @@ const styles = StyleSheet.create({
     flex: 1,
     alignItems: 'center',
     justifyContent: 'center',
-    paddingVertical: 11,
+    paddingVertical: 10,
     borderRadius: 12,
-    gap: 5,
+    gap: 4,
   },
   quickLabel: {
     fontSize: 11.5,
@@ -464,66 +415,78 @@ const styles = StyleSheet.create({
     fontSize: 12,
     fontWeight: '600',
     marginBottom: 8,
-    marginTop: 4,
+  },
+  skinGrid: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 8,
+    marginBottom: 14,
+  },
+  skinCard: {
+    width: '48.6%',
+    borderRadius: 12,
+    padding: 10,
+  },
+  skinTopRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginBottom: 6,
+  },
+  swatchWrap: {
+    width: 24,
+    height: 24,
+    borderRadius: 12,
+    overflow: 'hidden',
+    flexDirection: 'row',
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: 'rgba(128,128,128,0.35)',
+  },
+  swatchHalf: {
+    flex: 1,
+    height: '100%',
+  },
+  darkBadge: {
+    paddingHorizontal: 6,
+    paddingVertical: 2,
+    borderRadius: 999,
+  },
+  darkBadgeText: {
+    fontSize: 10,
+    fontWeight: '600',
+  },
+  skinName: {
+    fontSize: 13.5,
+    fontWeight: '700',
+  },
+  skinDesc: {
+    fontSize: 11,
+    marginTop: 2,
+  },
+  modeHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+  },
+  modeHint: {
+    fontSize: 11,
+    marginBottom: 8,
   },
   segmentRow: {
     flexDirection: 'row',
     borderRadius: 10,
     padding: 4,
-    marginBottom: 10,
+    marginBottom: 14,
   },
   segmentItem: {
     flex: 1,
     alignItems: 'center',
-    paddingVertical: 8,
+    paddingVertical: 7.5,
     borderRadius: 8,
   },
   segmentText: {
     fontSize: 12.5,
     fontWeight: '600',
-  },
-  card: {
-    borderRadius: 12,
-    paddingHorizontal: 14,
-    marginBottom: 14,
-  },
-  stylePickerWrap: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: 8,
-    paddingVertical: 12,
-  },
-  styleChip: {
-    paddingHorizontal: 12,
-    paddingVertical: 7,
-    borderRadius: 999,
-    borderWidth: 1,
-  },
-  styleChipText: {
-    fontSize: 12.5,
-    fontWeight: '600',
-  },
-  row: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    paddingVertical: 12,
-    borderBottomWidth: StyleSheet.hairlineWidth,
-  },
-  rowLast: {
-    borderBottomWidth: 0,
-  },
-  rowText: {
-    flex: 1,
-    marginRight: 12,
-  },
-  rowTitle: {
-    fontSize: 14,
-    fontWeight: '600',
-  },
-  rowDesc: {
-    fontSize: 12,
-    marginTop: 2,
   },
   updateCard: {
     flexDirection: 'row',
@@ -531,13 +494,25 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
     borderRadius: 12,
     paddingHorizontal: 14,
-    paddingVertical: 12,
+    paddingVertical: 11,
     marginBottom: 14,
+  },
+  rowText: {
+    flex: 1,
+    marginRight: 10,
   },
   updateTitleRow: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 8,
+  },
+  rowTitle: {
+    fontSize: 14,
+    fontWeight: '600',
+  },
+  rowDesc: {
+    fontSize: 11.5,
+    marginTop: 2,
   },
   newPill: {
     paddingHorizontal: 6,
@@ -552,24 +527,24 @@ const styles = StyleSheet.create({
   siteBox: {
     borderRadius: 12,
     padding: 12,
-    marginBottom: 12,
+    marginBottom: 8,
   },
   input: {
     borderWidth: 1,
     borderRadius: 8,
     paddingHorizontal: 12,
     paddingVertical: 8,
-    fontSize: 14,
+    fontSize: 13.5,
   },
   siteActions: {
     flexDirection: 'row',
     justifyContent: 'flex-end',
-    gap: 10,
+    gap: 8,
     marginTop: 10,
   },
   siteBtn: {
     paddingHorizontal: 14,
-    paddingVertical: 8,
+    paddingVertical: 7.5,
     borderRadius: 8,
   },
   siteBtnText: {
