@@ -1,0 +1,58 @@
+export const DEFAULT_BASE_URL = 'https://linux.sb';
+
+/**
+ * 保持在 App 内 WebView 打开的域名白名单（含社区关联域名、常见认证与风控域名）
+ */
+export const INTERNAL_HOST_PATTERNS: RegExp[] = [
+  /(^|\.)linux\.sb$/i,
+  /(^|\.)sb\.sb$/i,
+  /(^|\.)u\.sb$/i,
+  /(^|\.)lz\.sb$/i,
+  // Cloudflare / Turnstile / 常见人机验证与 OAuth 登录域名
+  /(^|\.)cloudflare\.com$/i,
+  /(^|\.)challenges\.cloudflare\.com$/i,
+  /(^|\.)hcaptcha\.com$/i,
+  /(^|\.)recaptcha\.net$/i,
+  /(^|\.)gstatic\.com$/i,
+  /(^|\.)github\.com$/i,
+  /(^|\.)accounts\.google\.com$/i,
+];
+
+export function extractHostname(url: string): string | null {
+  try {
+    return new URL(url).hostname.toLowerCase();
+  } catch {
+    return null;
+  }
+}
+
+export function isInternalUrl(url: string, baseUrl: string = DEFAULT_BASE_URL): boolean {
+  if (!url || url.startsWith('about:') || url.startsWith('blob:') || url.startsWith('data:')) {
+    return true;
+  }
+  const hostname = extractHostname(url);
+  if (!hostname) {
+    return false;
+  }
+
+  const baseHost = extractHostname(baseUrl);
+  if (baseHost && (hostname === baseHost || hostname.endsWith(`.${baseHost}`))) {
+    return true;
+  }
+
+  return INTERNAL_HOST_PATTERNS.some((pattern) => pattern.test(hostname));
+}
+
+export function normalizeSiteUrl(input: string): string {
+  const trimmed = input.trim();
+  if (!trimmed) {
+    return DEFAULT_BASE_URL;
+  }
+  const withProtocol = /^https?:\/\//i.test(trimmed) ? trimmed : `https://${trimmed}`;
+  try {
+    const parsed = new URL(withProtocol);
+    return parsed.origin + (parsed.pathname === '/' ? '' : parsed.pathname);
+  } catch {
+    return DEFAULT_BASE_URL;
+  }
+}

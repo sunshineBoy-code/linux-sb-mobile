@@ -1,0 +1,261 @@
+import { Platform } from 'react-native';
+import Constants from 'expo-constants';
+import { File, Paths, type DownloadTask } from 'expo-file-system';
+import * as IntentLauncher from 'expo-intent-launcher';
+
+export const GITHUB_REPO = 'sunshineBoy-code/linux-sb-mobile';
+
+export interface ReleaseInfo {
+  version: string;
+  tagName: string;
+  title: string;
+  changelog: string;
+  publishedAt: string;
+  htmlUrl: string;
+  downloadUrl: string;
+}
+
+export interface UpdateCheckResult {
+  hasUpdate: boolean;
+  currentVersion: string;
+  latestRelease: ReleaseInfo | null;
+  error?: string;
+}
+
+/**
+ * 本地内置更新日志（离线或尚未发布远程 Release 时兜底展示）
+ */
+export const LOCAL_CHANGELOG: ReleaseInfo[] = [
+  {
+    version: '0.0.1',
+    tagName: 'v0.0.1',
+    title: 'v0.0.1 — 烧饼社区移动端首个 WebView 增强版',
+    changelog: [
+      '- 采用系统原生 WebView 增强架构，使用真实浏览器内核与 UA，彻底规避 Cloudflare 520 / 风控拦截',
+      '- 内置「烧饼主题 (PureSB)」首帧前注入美化，支持 4 套视觉风格（苹果 / 纸墨 / 极简 / 莫兰迪）与深浅色实时同步',
+      '- 原生顶栏、底部 5 Tab 社区导航与零额外请求的未读红点实时同步',
+      '- 原生大图浏览器：支持手势滑切、双击放大、expo-image 缓存与一键保存相册',
+      '- 支持 Android 软件内带进度条下载 APK 与固定正式签名覆盖安装',
+      '- 支持系统级 Deep Link（linux.sb/topic、linux.sb/user 与 linuxsb://）直接跳转',
+    ].join('\n'),
+    publishedAt: '2026-12-28',
+    htmlUrl: `https://github.com/${GITHUB_REPO}/releases`,
+    downloadUrl: `https://github.com/${GITHUB_REPO}/releases`,
+  },
+];
+
+export function getCurrentVersion(): string {
+  return Constants.expoConfig?.version || '0.0.1';
+}
+
+export function normalizeVersion(v: string): string {
+  return v.trim().replace(/^v/i, '');
+}
+
+/**
+ * 比较语义化版本号：返回 1 (a > b), -1 (a < b), 0 (a === b)
+ */
+export function compareSemver(a: string, b: string): number {
+  const pa = normalizeVersion(a).split('.').map((n) => parseInt(n, 10) || 0);
+  const pb = normalizeVersion(b).split('.').map((n) => parseInt(n, 10) || 0);
+  const len = Math.max(pa.length, pb.length, 3);
+  for (let i = 0; i < len; i++) {
+    const va = pa[i] ?? 0;
+    const vb = pb[i] ?? 0;
+    if (va > vb) return 1;
+    if (va < vb) return -1;
+  }
+  return 0;
+}
+
+interface GithubReleaseAsset {
+  name?: string;
+  browser_download_url?: string;
+}
+
+interface GithubReleaseResponse {
+  tag_name?: string;
+  name?: string;
+  body?: string;
+  published_at?: string;
+  html_url?: string;
+  assets?: GithubReleaseAsset[];
+}
+
+function mapGithubRelease(data: GithubReleaseResponse): ReleaseInfo {
+  const tagName = data.tag_name || 'v1.0.0';
+  const version = normalizeVersion(tagName);
+  const assets = Array.isArray(data.assets) ? data.assets : [];
+
+  const targetExt = Platform.OS === 'ios' ? '.ipa' : '.apk';
+  const matchedAsset = assets.find((a) =>
+    (a.name || '').toLowerCase().endsWith(targetExt)
+  );
+
+  const dateStr = data.published_at ? data.published_at.slice(0, 10) : '';
+
+  return {
+    version,
+    tagName,
+    title: data.name || tagName,
+    changelog: (data.body || '').trim() || '包含常规体验优化与问题修复。',
+    publishedAt: dateStr,
+    htmlUrl: data.html_url || `https://github.com/${GITHUB_REPO}/releases`,
+    downloadUrl:
+      matchedAsset?.browser_download_url ||
+      data.html_url ||
+      `https://github.com/${GITHUB_REPO}/releases`,
+  };
+}
+
+async function fetchWithTimeout(url: string, timeoutMs = 8000): Promise<Response> {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    return await fetch(url, {
+      signal: controller.signal,
+      headers: {
+        Accept: 'application/vnd.github+json',
+        'User-Agent': 'linux-sb-mobile',
+      },
+    });
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+export async function checkForUpdates(): Promise<UpdateCheckResult> {
+  const currentVersion = getCurrentVersion();
+  try {
+    const res = await fetchWithTimeout(
+      `https://api.github.com/repos/${GITHUB_REPO}/releases/latest`
+    );
+
+    if (res.status === 404) {
+      // 仓库尚无正式 Release
+      return {
+        hasUpdate: false,
+        currentVersion,
+        latestRelease: LOCAL_CHANGELOG[0] ?? null,
+      };
+    }
+
+    if (!res.ok) {
+      return {
+        hasUpdate: false,
+        currentVersion,
+        latestRelease: null,
+        error: `检查更新失败（HTTP ${res.status}）`,
+      };
+    }
+
+    const data = (await res.json()) as GithubReleaseResponse;
+    const latestRelease = mapGithubRelease(data);
+    const hasUpdate = compareSemver(latestRelease.version, currentVersion) > 0;
+
+    return {
+      hasUpdate,
+      currentVersion,
+      latestRelease,
+    };
+  } catch {
+    return {
+      hasUpdate: false,
+      currentVersion,
+      latestRelease: null,
+      error: '无法连接 GitHub 检查更新，请检查网络环境。',
+    };
+  }
+}
+
+export interface ApkDownloadProgress {
+  progress: number;
+  bytesWritten: number;
+  totalBytes: number;
+}
+
+export interface ApkDownloadHandle {
+  promise: Promise<void>;
+  cancel: () => void;
+}
+
+/**
+ * Android 应用内下载 APK 并直接唤起系统安装器（需固定签名证书以支持覆盖安装）
+ */
+export function startInAppApkUpdate(
+  downloadUrl: string,
+  version: string,
+  onProgress?: (info: ApkDownloadProgress) => void
+): ApkDownloadHandle {
+  let task: DownloadTask | null = null;
+  let cancelled = false;
+
+  const promise = (async () => {
+    if (Platform.OS !== 'android') {
+      throw new Error('仅 Android 支持应用内安装 APK');
+    }
+
+    const safeVer = normalizeVersion(version).replace(/[^0-9A-Za-z._-]/g, '_') || 'latest';
+    const targetFile = new File(Paths.cache, `linux-sb-${safeVer}.apk`);
+    if (targetFile.exists) {
+      targetFile.delete();
+    }
+
+    task = File.createDownloadTask(downloadUrl, targetFile, {
+      onProgress: ({ bytesWritten, totalBytes }) => {
+        if (cancelled) return;
+        const progress =
+          totalBytes > 0 ? Math.min(1, Math.max(0, bytesWritten / totalBytes)) : 0;
+        onProgress?.({ progress, bytesWritten, totalBytes });
+      },
+    });
+
+    const downloaded = await task.downloadAsync();
+    if (cancelled || !downloaded) {
+      throw new Error('下载已取消');
+    }
+
+    onProgress?.({
+      progress: 1,
+      bytesWritten: downloaded.size,
+      totalBytes: downloaded.size,
+    });
+
+    // FLAG_ACTIVITY_NEW_TASK (0x10000000) | FLAG_GRANT_READ_URI_PERMISSION (0x00000001)
+    await IntentLauncher.startActivityAsync('android.intent.action.VIEW', {
+      data: downloaded.contentUri,
+      type: 'application/vnd.android.package-archive',
+      flags: 0x10000001,
+    });
+  })();
+
+  return {
+    promise,
+    cancel: () => {
+      cancelled = true;
+      try {
+        task?.cancel();
+      } catch {
+        // ignore
+      }
+    },
+  };
+}
+
+export async function fetchReleaseHistory(): Promise<ReleaseInfo[]> {
+  try {
+    const res = await fetchWithTimeout(
+      `https://api.github.com/repos/${GITHUB_REPO}/releases?per_page=10`
+    );
+    if (!res.ok) {
+      return LOCAL_CHANGELOG;
+    }
+    const list = (await res.json()) as GithubReleaseResponse[];
+    if (!Array.isArray(list) || list.length === 0) {
+      return LOCAL_CHANGELOG;
+    }
+    return list.map(mapGithubRelease);
+  } catch {
+    return LOCAL_CHANGELOG;
+  }
+}
