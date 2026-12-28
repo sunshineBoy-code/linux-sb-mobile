@@ -26,6 +26,7 @@ interface ImageViewerModalProps {
   visible: boolean;
   urls: string[];
   initialIndex: number;
+  refererUrl?: string;
   onClose: () => void;
 }
 
@@ -41,6 +42,7 @@ export function ImageViewerModal({
   visible,
   urls,
   initialIndex,
+  refererUrl,
   onClose,
 }: ImageViewerModalProps) {
   const insets = useSafeAreaInsets();
@@ -102,6 +104,7 @@ export function ImageViewerModal({
   const handleSave = async () => {
     if (!currentUrl || saving) return;
     setSaving(true);
+    let tempFile: File | null = null;
     try {
       const perm = await requestPermissionsAsync(true, ['photo']);
       if (!perm.granted) {
@@ -110,9 +113,10 @@ export function ImageViewerModal({
       }
 
       const ext = guessExtension(currentUrl);
-      const targetFile = new File(Paths.cache, `lsb_img_${Date.now()}.${ext}`);
-      const downloaded = await File.downloadFileAsync(currentUrl, targetFile, {
+      tempFile = new File(Paths.cache, `lsb_img_${Date.now()}.${ext}`);
+      const downloaded = await File.downloadFileAsync(currentUrl, tempFile, {
         idempotent: true,
+        headers: refererUrl ? { Referer: refererUrl } : undefined,
       });
 
       await Asset.create(downloaded.uri);
@@ -120,6 +124,13 @@ export function ImageViewerModal({
     } catch {
       Alert.alert('保存失败', '图片下载或写入相册失败，你也可以尝试在浏览器中打开保存。');
     } finally {
+      try {
+        if (tempFile?.exists) {
+          tempFile.delete();
+        }
+      } catch {
+        // ignore cleanup error
+      }
       setSaving(false);
     }
   };

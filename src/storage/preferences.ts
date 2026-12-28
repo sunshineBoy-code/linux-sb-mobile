@@ -2,11 +2,14 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import { DEFAULT_BASE_URL } from '../config/site';
 
 export type ThemeMode = 'system' | 'light' | 'dark';
+export type FloatingBallSide = 'left' | 'right';
 
 export interface UserPreferences {
   baseUrl: string;
   themeMode: ThemeMode;
   ignoredUpdateVersion: string | null;
+  floatingBallSide: FloatingBallSide;
+  floatingBallYRatio: number;
 }
 
 const STORAGE_KEY = 'linux_sb_mobile_prefs_v3';
@@ -15,6 +18,8 @@ export const DEFAULT_PREFERENCES: UserPreferences = {
   baseUrl: DEFAULT_BASE_URL,
   themeMode: 'system',
   ignoredUpdateVersion: null,
+  floatingBallSide: 'right',
+  floatingBallYRatio: 0.78,
 };
 
 export async function loadPreferences(): Promise<UserPreferences> {

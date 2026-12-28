@@ -1,4 +1,4 @@
-name: Build Android APK
+name: Build Android & iOS
 
 on:
   workflow_dispatch:
@@ -67,10 +67,70 @@ jobs:
           path: linux-sb-android.apk
           retention-days: 14
 
+  build-ios:
+    name: Build iOS Unsigned IPA
+    runs-on: macos-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Expo prebuild (iOS)
+        run: npx expo prebuild --platform ios --clean --no-install
+
+      - name: Install CocoaPods
+        working-directory: ios
+        env:
+          LANG: en_US.UTF-8
+        run: pod install
+
+      - name: Build Unsigned IPA
+        run: |
+          set -euo pipefail
+          cd ios
+          WORKSPACE=$(ls -d *.xcworkspace | head -n 1)
+          SCHEME=$(xcodebuild -list -workspace "$WORKSPACE" -json | node -e "const d = JSON.parse(require('fs').readFileSync(0,'utf8')); console.log(d.workspace.schemes[0]);")
+          echo "Building workspace=$WORKSPACE scheme=$SCHEME"
+          xcodebuild \
+            -workspace "$WORKSPACE" \
+            -scheme "$SCHEME" \
+            -configuration Release \
+            -sdk iphoneos \
+            -derivedDataPath build \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY="" \
+            DEVELOPMENT_TEAM="" \
+            build
+          APP_PATH=$(find build/Build/Products/Release-iphoneos -maxdepth 1 -name "*.app" | head -n 1)
+          if [ -z "$APP_PATH" ]; then
+            echo "Error: .app bundle not found"
+            exit 1
+          fi
+          rm -rf Payload ../linux-sb-ios-unsigned.ipa
+          mkdir -p Payload
+          cp -R "$APP_PATH" Payload/
+          zip -qry ../linux-sb-ios-unsigned.ipa Payload
+
+      - name: Upload iOS Unsigned IPA artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: linux-sb-ios-unsigned-ipa
+          path: linux-sb-ios-unsigned.ipa
+          retention-days: 14
+
   release:
     name: Publish GitHub Release
-    if: startsWith(github.ref, 'refs/tags/v')
-    needs: [build-android]
+    if: always() && startsWith(github.ref, 'refs/tags/v') && needs.build-android.result == 'success'
+    needs: [build-android, build-ios]
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repository
@@ -82,9 +142,16 @@ jobs:
           name: linux-sb-android-apk
           path: release-assets
 
+      - name: Download iOS Unsigned IPA
+        if: needs.build-ios.result == 'success'
+        uses: actions/download-artifact@v4
+        with:
+          name: linux-sb-ios-unsigned-ipa
+          path: release-assets
+
       - name: Create Release
         uses: softprops/action-gh-release@v2
         with:
           body_path: RELEASE_NOTES.md
           files: |
-            release-assets/linux-sb-android.apk
+            release-assets/*

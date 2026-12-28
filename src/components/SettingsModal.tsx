@@ -27,6 +27,7 @@ interface SettingsModalProps {
   onUpdatePrefs: (next: Partial<UserPreferences>) => void;
   onReload: () => void;
   onScrollToTop: () => void;
+  onShare: () => void;
   onOpenExternal: () => void;
   onClearCache: () => void;
   onOpenChangelog: () => void;
@@ -50,6 +51,7 @@ export function SettingsModal({
   onUpdatePrefs,
   onReload,
   onScrollToTop,
+  onShare,
   onOpenExternal,
   onClearCache,
   onOpenChangelog,
@@ -126,6 +128,17 @@ export function SettingsModal({
               >
                 <Ionicons name="arrow-up-circle-outline" size={20} color={palette.accent} />
                 <Text style={[styles.quickLabel, { color: palette.text }]}>回顶部</Text>
+              </TouchableOpacity>
+
+              <TouchableOpacity
+                style={[styles.quickItem, { backgroundColor: palette.surfaceSecondary }]}
+                onPress={() => {
+                  onClose();
+                  onShare();
+                }}
+              >
+                <Ionicons name="share-social-outline" size={20} color={palette.accent} />
+                <Text style={[styles.quickLabel, { color: palette.text }]}>分享</Text>
               </TouchableOpacity>
 
               <TouchableOpacity

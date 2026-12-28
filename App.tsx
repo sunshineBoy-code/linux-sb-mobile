@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   BackHandler,
   Platform,
+  Share,
   StyleSheet,
   Text,
   useColorScheme,
@@ -31,6 +32,7 @@ import {
 import { isInternalUrl } from './src/config/site';
 import {
   checkForUpdates,
+  cleanupOldCachedApks,
   fetchReleaseHistory,
   getCurrentVersion,
   LOCAL_CHANGELOG,
@@ -99,6 +101,7 @@ function MainScreen() {
   const [releaseHistory, setReleaseHistory] = useState<ReleaseInfo[]>(LOCAL_CHANGELOG);
 
   useEffect(() => {
+    cleanupOldCachedApks();
     loadPreferences().then((loaded) => {
       setPrefs(loaded);
       setSourceUrl(loaded.baseUrl);
@@ -288,6 +291,16 @@ function MainScreen() {
     Linking.openURL(currentUrl || prefs.baseUrl).catch(() => {});
   }, [currentUrl, prefs.baseUrl]);
 
+  const handleShare = useCallback(() => {
+    const targetUrl = currentUrl || prefs.baseUrl;
+    const title = pageTitle || '烧饼社区';
+    Share.share({
+      title,
+      message: Platform.OS === 'ios' ? title : `${title}\n${targetUrl}`,
+      url: targetUrl,
+    }).catch(() => {});
+  }, [currentUrl, pageTitle, prefs.baseUrl]);
+
   const handleScrollToTop = useCallback(() => {
     webViewRef.current?.injectJavaScript(SCROLL_TO_TOP_SCRIPT);
   }, []);
@@ -399,6 +412,13 @@ function MainScreen() {
               setIsLoading(false);
               setErrorMessage(nativeEvent.description || '网络请求失败');
             }}
+            onRenderProcessGone={() => {
+              setWebViewKey((k) => k + 1);
+              showToast('页面已自动恢复');
+            }}
+            onContentProcessDidTerminate={() => {
+              setWebViewKey((k) => k + 1);
+            }}
             onNavigationStateChange={handleNavigationStateChange}
             onShouldStartLoadWithRequest={handleShouldStartLoadWithRequest}
             onMessage={handleMessage}
@@ -424,6 +444,11 @@ function MainScreen() {
       <FloatingMenuButton
         palette={palette}
         hasUpdateBadge={hasUpdate}
+        side={prefs.floatingBallSide}
+        yRatio={prefs.floatingBallYRatio}
+        onPositionChange={(side, yRatio) =>
+          handleUpdatePrefs({ floatingBallSide: side, floatingBallYRatio: yRatio })
+        }
         onPress={() => setSettingsVisible(true)}
       />
 
@@ -442,6 +467,7 @@ function MainScreen() {
         onUpdatePrefs={handleUpdatePrefs}
         onReload={handleReload}
         onScrollToTop={handleScrollToTop}
+        onShare={handleShare}
         onOpenExternal={handleOpenExternal}
         onClearCache={handleClearCache}
         onOpenChangelog={handleOpenChangelog}
@@ -452,6 +478,7 @@ function MainScreen() {
         visible={imagePreview.visible}
         urls={imagePreview.urls}
         initialIndex={imagePreview.index}
+        refererUrl={currentUrl || prefs.baseUrl}
         onClose={() => setImagePreview((prev) => ({ ...prev, visible: false }))}
       />
 

@@ -3,7 +3,7 @@
     "name": "烧饼社区",
     "slug": "linux-sb-mobile",
     "scheme": "linuxsb",
-    "version": "0.0.4",
+    "version": "0.0.5",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
     "userInterfaceStyle": "automatic",
@@ -60,7 +60,6 @@
           "isAccessMediaLocationEnabled": false
         }
       ],
-      "expo-secure-store",
       "expo-image"
     ]
   }

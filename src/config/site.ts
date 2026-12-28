@@ -14,9 +14,10 @@ export const INTERNAL_HOST_PATTERNS: RegExp[] = [
   /(^|\.)hcaptcha\.com$/i,
   /(^|\.)recaptcha\.net$/i,
   /(^|\.)gstatic\.com$/i,
-  /(^|\.)github\.com$/i,
   /(^|\.)accounts\.google\.com$/i,
 ];
+
+const GITHUB_OAUTH_PATH_PATTERN = /^\/(login|sessions?|oauth)\b/i;
 
 export function extractHostname(url: string): string | null {
   try {
@@ -30,14 +31,22 @@ export function isInternalUrl(url: string, baseUrl: string = DEFAULT_BASE_URL): 
   if (!url || url.startsWith('about:') || url.startsWith('blob:') || url.startsWith('data:')) {
     return true;
   }
-  const hostname = extractHostname(url);
-  if (!hostname) {
+  let parsed: URL;
+  try {
+    parsed = new URL(url);
+  } catch {
     return false;
   }
+  const hostname = parsed.hostname.toLowerCase();
 
   const baseHost = extractHostname(baseUrl);
   if (baseHost && (hostname === baseHost || hostname.endsWith(`.${baseHost}`))) {
     return true;
+  }
+
+  // GitHub 仅放行 OAuth 登录相关路径在应用内打开，其余仓库/Issue 链接交由外部浏览器
+  if (hostname === 'github.com' || hostname.endsWith('.github.com')) {
+    return GITHUB_OAUTH_PATH_PATTERN.test(parsed.pathname);
   }
 
   return INTERNAL_HOST_PATTERNS.some((pattern) => pattern.test(hostname));

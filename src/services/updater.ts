@@ -1,6 +1,6 @@
 import { Platform } from 'react-native';
 import Constants from 'expo-constants';
-import { File, Paths, type DownloadTask } from 'expo-file-system';
+import { Directory, File, Paths, type DownloadTask } from 'expo-file-system';
 import * as IntentLauncher from 'expo-intent-launcher';
 
 export const GITHUB_REPO = 'sunshineBoy-code/linux-sb-mobile';
@@ -26,6 +26,23 @@ export interface UpdateCheckResult {
  * 本地内置更新日志（离线或尚未发布远程 Release 时兜底展示）
  */
 export const LOCAL_CHANGELOG: ReleaseInfo[] = [
+  {
+    version: '0.0.5',
+    tagName: 'v0.0.5',
+    title: 'v0.0.5 — 稳定性优化、外链分流、分享功能与 iOS 未签名 IPA 自动构建',
+    changelog: [
+      '- 新增 WebView 渲染进程崩溃自动恢复，减少后台切回白屏问题',
+      '- 优化外链分流：GitHub 仅保留 OAuth 登录路径在应用内打开，帖子中的 GitHub 仓库链接交由外部浏览器打开',
+      '- 悬浮球升级为设置图标，支持记住停靠位置并在静止后自动淡化减少遮挡',
+      '- 设置面板新增「分享」快捷操作，支持一键调用系统分享当前帖子链接',
+      '- 大图保存相册时附加 Referer 防盗链头并在保存后自动清理临时缓存文件',
+      '- 启动时自动清理旧版本残留 APK 缓存，并移除未使用的依赖包精简安装体积',
+      '- 新增 GitHub Actions iOS 未签名 IPA 自动打包产物（支持巨魔 / AltStore / SideStore 自签安装）',
+    ].join('\n'),
+    publishedAt: '2026-12-28',
+    htmlUrl: `https://github.com/${GITHUB_REPO}/releases`,
+    downloadUrl: `https://github.com/${GITHUB_REPO}/releases`,
+  },
   {
     version: '0.0.4',
     tagName: 'v0.0.4',
@@ -88,7 +105,34 @@ export const LOCAL_CHANGELOG: ReleaseInfo[] = [
 ];
 
 export function getCurrentVersion(): string {
-  return Constants.expoConfig?.version || '0.0.4';
+  return Constants.expoConfig?.version || '0.0.5';
+}
+
+/**
+ * 启动时清理缓存目录中已安装或更旧版本的残留 APK 文件
+ */
+export function cleanupOldCachedApks(): void {
+  if (Platform.OS !== 'android') return;
+  try {
+    const currentVersion = getCurrentVersion();
+    const cacheDir = new Directory(Paths.cache);
+    const entries = cacheDir.list();
+    for (const entry of entries) {
+      if (!(entry instanceof File)) continue;
+      const match = entry.name.match(/^linux-sb-(.+)\.apk$/i);
+      if (!match) continue;
+      const cachedVer = match[1].replace(/_/g, '.');
+      if (compareSemver(cachedVer, currentVersion) <= 0) {
+        try {
+          entry.delete();
+        } catch {
+          // ignore
+        }
+      }
+    }
+  } catch {
+    // ignore
+  }
 }
 
 export function normalizeVersion(v: string): string {
