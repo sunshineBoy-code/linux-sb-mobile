@@ -12,7 +12,6 @@ import {
 import { Ionicons } from '@expo/vector-icons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { DEFAULT_BASE_URL, normalizeSiteUrl } from '../config/site';
-import { getPureSbSkin, PURESB_SKINS } from '../config/themes';
 import type { ThemeMode, UserPreferences } from '../storage/preferences';
 import type { AppPalette } from '../theme/colors';
 
@@ -57,7 +56,6 @@ export function SettingsModal({
 }: SettingsModalProps) {
   const insets = useSafeAreaInsets();
   const [siteInput, setSiteInput] = useState(prefs.baseUrl);
-  const activeSkin = getPureSbSkin(prefs.pureSbStyle);
 
   useEffect(() => {
     setSiteInput(prefs.baseUrl);
@@ -193,98 +191,14 @@ export function SettingsModal({
               <Ionicons name="chevron-forward" size={18} color={palette.textMuted} />
             </TouchableOpacity>
 
-            {/* PureSB 主题搭配 */}
-            <Text style={[styles.sectionTitle, { color: palette.textMuted }]}>
-              PureSB 主题搭配
-            </Text>
-            <View style={styles.skinGrid}>
-              {PURESB_SKINS.map((skin) => {
-                const active = prefs.pureSbStyle === skin.id;
-                return (
-                  <TouchableOpacity
-                    key={skin.id}
-                    activeOpacity={0.75}
-                    onPress={() => onUpdatePrefs({ pureSbStyle: skin.id })}
-                    style={[
-                      styles.skinCard,
-                      {
-                        backgroundColor: palette.surfaceSecondary,
-                        borderColor: active ? palette.accent : palette.border,
-                        borderWidth: active ? 1.5 : 1,
-                      },
-                    ]}
-                  >
-                    <View style={styles.skinTopRow}>
-                      <View style={styles.swatchWrap}>
-                        <View
-                          style={[
-                            styles.swatchHalf,
-                            { backgroundColor: skin.swatchPrimary },
-                          ]}
-                        />
-                        <View
-                          style={[
-                            styles.swatchHalf,
-                            { backgroundColor: skin.swatchSecondary },
-                          ]}
-                        />
-                      </View>
-                      {skin.darkOnly ? (
-                        <View
-                          style={[
-                            styles.darkBadge,
-                            { backgroundColor: palette.border },
-                          ]}
-                        >
-                          <Text
-                            style={[
-                              styles.darkBadgeText,
-                              { color: palette.textMuted },
-                            ]}
-                          >
-                            暗黑
-                          </Text>
-                        </View>
-                      ) : null}
-                    </View>
-                    <Text
-                      style={[
-                        styles.skinName,
-                        { color: active ? palette.accent : palette.text },
-                      ]}
-                      numberOfLines={1}
-                    >
-                      {skin.name}
-                    </Text>
-                    <Text
-                      style={[styles.skinDesc, { color: palette.textMuted }]}
-                      numberOfLines={1}
-                    >
-                      {skin.desc}
-                    </Text>
-                  </TouchableOpacity>
-                );
-              })}
-            </View>
-
             {/* 深浅色模式 */}
-            <View style={styles.modeHeader}>
-              <Text style={[styles.sectionTitle, { color: palette.textMuted }]}>
-                深浅色模式
-              </Text>
-              {activeSkin.darkOnly ? (
-                <Text style={[styles.modeHint, { color: palette.textMuted }]}>
-                  当前皮肤为暗黑专属
-                </Text>
-              ) : null}
-            </View>
+            <Text style={[styles.sectionTitle, { color: palette.textMuted }]}>
+              深浅色模式
+            </Text>
             <View
               style={[
                 styles.segmentRow,
-                {
-                  backgroundColor: palette.surfaceSecondary,
-                  opacity: activeSkin.darkOnly ? 0.5 : 1,
-                },
+                { backgroundColor: palette.surfaceSecondary },
               ]}
             >
               {THEME_OPTIONS.map((opt) => {
@@ -292,7 +206,6 @@ export function SettingsModal({
                 return (
                   <TouchableOpacity
                     key={opt.value}
-                    disabled={Boolean(activeSkin.darkOnly)}
                     onPress={() => onUpdatePrefs({ themeMode: opt.value })}
                     style={[
                       styles.segmentItem,
@@ -428,62 +341,6 @@ const styles = StyleSheet.create({
   sectionTitle: {
     fontSize: 12,
     fontWeight: '600',
-    marginBottom: 8,
-  },
-  skinGrid: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: 8,
-    marginBottom: 14,
-  },
-  skinCard: {
-    width: '48.6%',
-    borderRadius: 12,
-    padding: 10,
-  },
-  skinTopRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    marginBottom: 6,
-  },
-  swatchWrap: {
-    width: 24,
-    height: 24,
-    borderRadius: 12,
-    overflow: 'hidden',
-    flexDirection: 'row',
-    borderWidth: StyleSheet.hairlineWidth,
-    borderColor: 'rgba(128,128,128,0.35)',
-  },
-  swatchHalf: {
-    flex: 1,
-    height: '100%',
-  },
-  darkBadge: {
-    paddingHorizontal: 6,
-    paddingVertical: 2,
-    borderRadius: 999,
-  },
-  darkBadgeText: {
-    fontSize: 10,
-    fontWeight: '600',
-  },
-  skinName: {
-    fontSize: 13.5,
-    fontWeight: '700',
-  },
-  skinDesc: {
-    fontSize: 11,
-    marginTop: 2,
-  },
-  modeHeader: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-  },
-  modeHint: {
-    fontSize: 11,
     marginBottom: 8,
   },
   segmentRow: {

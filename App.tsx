@@ -29,7 +29,6 @@ import {
   SCROLL_TO_TOP_SCRIPT,
 } from './src/config/injectedScripts';
 import { isInternalUrl } from './src/config/site';
-import { buildSkinPalette, getPureSbSkin } from './src/config/themes';
 import {
   checkForUpdates,
   fetchReleaseHistory,
@@ -149,33 +148,13 @@ function MainScreen() {
     return () => sub.remove();
   }, [navigateWeb, prefs.baseUrl, prefsReady]);
 
-  const activeSkin = useMemo(
-    () => getPureSbSkin(prefs.pureSbStyle),
-    [prefs.pureSbStyle]
-  );
-
   const isDark =
-    Boolean(activeSkin.darkOnly) ||
     prefs.themeMode === 'dark' ||
     (prefs.themeMode === 'system' && systemScheme === 'dark');
 
-  const palette = useMemo(
-    () =>
-      buildSkinPalette(
-        isDark ? DARK_PALETTE : LIGHT_PALETTE,
-        prefs.pureSbStyle,
-        isDark
-      ),
-    [isDark, prefs.pureSbStyle]
-  );
+  const palette = isDark ? DARK_PALETTE : LIGHT_PALETTE;
 
-  const scriptOptions = useMemo(
-    () => ({
-      isDark,
-      pureSbStyle: prefs.pureSbStyle,
-    }),
-    [isDark, prefs.pureSbStyle]
-  );
+  const scriptOptions = useMemo(() => ({ isDark }), [isDark]);
 
   const beforeLoadScript = useMemo(
     () => buildBeforeLoadScript(scriptOptions),
@@ -450,7 +429,7 @@ function MainScreen() {
 
       <ToastHost palette={palette} />
 
-      {/* 极简设置与 PureSB 主题抽屉 */}
+      {/* 极简设置抽屉 */}
       <SettingsModal
         visible={settingsVisible}
         palette={palette}

@@ -2,19 +2,10 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import { DEFAULT_BASE_URL } from '../config/site';
 
 export type ThemeMode = 'system' | 'light' | 'dark';
-export type PureSbStyle =
-  | 'native'
-  | 'apple'
-  | 'paper'
-  | 'brutal'
-  | 'morandi'
-  | 'linear'
-  | 'vscode';
 
 export interface UserPreferences {
   baseUrl: string;
   themeMode: ThemeMode;
-  pureSbStyle: PureSbStyle;
   ignoredUpdateVersion: string | null;
 }
 
@@ -23,7 +14,6 @@ const STORAGE_KEY = 'linux_sb_mobile_prefs_v3';
 export const DEFAULT_PREFERENCES: UserPreferences = {
   baseUrl: DEFAULT_BASE_URL,
   themeMode: 'system',
-  pureSbStyle: 'native',
   ignoredUpdateVersion: null,
 };
 

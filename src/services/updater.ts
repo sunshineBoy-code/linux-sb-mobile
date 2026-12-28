@@ -27,6 +27,20 @@ export interface UpdateCheckResult {
  */
 export const LOCAL_CHANGELOG: ReleaseInfo[] = [
   {
+    version: '0.0.4',
+    tagName: 'v0.0.4',
+    title: 'v0.0.4 — 修复软件内更新安装报错并移除 PureSB 自定义主题',
+    changelog: [
+      '- 修复 Android 软件内更新唤起安装器时报 ExpoIntentLauncher.startActivity (ActivityAlreadyStartedException) 的问题',
+      '- 优化软件内更新下载与调起安装阶段状态提示，防止重复唤起系统安装器',
+      '- 暂时移除尚未完全适配移动端的 PureSB 自定义主题与 CSS 注入，恢复站点原汁原味排版与原生深浅色同步',
+      '- 精简悬浮球设置抽屉并对齐站点原生浅/深色状态栏融色',
+    ].join('\n'),
+    publishedAt: '2026-12-28',
+    htmlUrl: `https://github.com/${GITHUB_REPO}/releases`,
+    downloadUrl: `https://github.com/${GITHUB_REPO}/releases`,
+  },
+  {
     version: '0.0.3',
     tagName: 'v0.0.3',
     title: 'v0.0.3 — 修复帖子作者信息与屏蔽设置弹窗遮挡，置顶软件内更新入口',
@@ -74,7 +88,7 @@ export const LOCAL_CHANGELOG: ReleaseInfo[] = [
 ];
 
 export function getCurrentVersion(): string {
-  return Constants.expoConfig?.version || '0.0.3';
+  return Constants.expoConfig?.version || '0.0.4';
 }
 
 export function normalizeVersion(v: string): string {
@@ -201,12 +215,16 @@ export interface ApkDownloadProgress {
   progress: number;
   bytesWritten: number;
   totalBytes: number;
+  stage?: 'downloading' | 'installing';
 }
 
 export interface ApkDownloadHandle {
   promise: Promise<void>;
   cancel: () => void;
 }
+
+// 防止重复调用 IntentLauncher.startActivityAsync 触发 ActivityAlreadyStartedException
+let installerInFlight = false;
 
 /**
  * Android 应用内下载 APK 并直接唤起系统安装器（需固定签名证书以支持覆盖安装）
@@ -224,6 +242,10 @@ export function startInAppApkUpdate(
       throw new Error('仅 Android 支持应用内安装 APK');
     }
 
+    if (installerInFlight) {
+      throw new Error('系统安装界面已在运行中，请先完成或关闭当前安装页面');
+    }
+
     const safeVer = normalizeVersion(version).replace(/[^0-9A-Za-z._-]/g, '_') || 'latest';
     const targetFile = new File(Paths.cache, `linux-sb-${safeVer}.apk`);
     if (targetFile.exists) {
@@ -235,7 +257,7 @@ export function startInAppApkUpdate(
         if (cancelled) return;
         const progress =
           totalBytes > 0 ? Math.min(1, Math.max(0, bytesWritten / totalBytes)) : 0;
-        onProgress?.({ progress, bytesWritten, totalBytes });
+        onProgress?.({ progress, bytesWritten, totalBytes, stage: 'downloading' });
       },
     });
 
@@ -248,14 +270,29 @@ export function startInAppApkUpdate(
       progress: 1,
       bytesWritten: downloaded.size,
       totalBytes: downloaded.size,
+      stage: 'installing',
     });
 
-    // FLAG_ACTIVITY_NEW_TASK (0x10000000) | FLAG_GRANT_READ_URI_PERMISSION (0x00000001)
-    await IntentLauncher.startActivityAsync('android.intent.action.VIEW', {
-      data: downloaded.contentUri,
-      type: 'application/vnd.android.package-archive',
-      flags: 0x10000001,
-    });
+    // 仅传递 FLAG_GRANT_READ_URI_PERMISSION (0x00000001)。
+    // 不可附加 FLAG_ACTIVITY_NEW_TASK (0x10000000)，因为 Expo IntentLauncher 底层使用
+    // startActivityForResult；附带 NEW_TASK 会导致系统安装器脱离当前任务栈，
+    // onActivityResult 无法正常回调，从而使后续调用一直报 ActivityAlreadyStartedException。
+    installerInFlight = true;
+    try {
+      await IntentLauncher.startActivityAsync('android.intent.action.VIEW', {
+        data: downloaded.contentUri,
+        type: 'application/vnd.android.package-archive',
+        flags: 0x00000001,
+      });
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      if (/already started/i.test(msg)) {
+        throw new Error('系统安装界面仍在后台运行，请先关闭安装页面');
+      }
+      throw err;
+    } finally {
+      installerInFlight = false;
+    }
   })();
 
   return {

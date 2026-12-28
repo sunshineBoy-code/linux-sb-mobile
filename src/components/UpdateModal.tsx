@@ -62,6 +62,7 @@ export function UpdateModal({
     progress: 0,
     bytesWritten: 0,
     totalBytes: 0,
+    stage: 'downloading',
   });
   const [downloadError, setDownloadError] = useState<string | null>(null);
 
@@ -71,7 +72,12 @@ export function UpdateModal({
       downloadHandleRef.current = null;
       setDownloading(false);
       setDownloadError(null);
-      setDownloadProgress({ progress: 0, bytesWritten: 0, totalBytes: 0 });
+      setDownloadProgress({
+        progress: 0,
+        bytesWritten: 0,
+        totalBytes: 0,
+        stage: 'downloading',
+      });
     }
   }, [visible]);
 
@@ -94,7 +100,12 @@ export function UpdateModal({
 
     setDownloading(true);
     setDownloadError(null);
-    setDownloadProgress({ progress: 0, bytesWritten: 0, totalBytes: 0 });
+    setDownloadProgress({
+      progress: 0,
+      bytesWritten: 0,
+      totalBytes: 0,
+      stage: 'downloading',
+    });
 
     const handle = startInAppApkUpdate(
       latestRelease.downloadUrl,
@@ -105,7 +116,7 @@ export function UpdateModal({
 
     try {
       await handle.promise;
-      showToast('已下载完成，正在调起系统安装');
+      showToast('已调起系统安装器');
     } catch (err) {
       const msg = err instanceof Error ? err.message : '下载失败';
       if (msg !== '下载已取消') {
@@ -201,7 +212,9 @@ export function UpdateModal({
                 <View style={[styles.progressCard, { backgroundColor: palette.surface }]}>
                   <View style={styles.progressHeader}>
                     <Text style={[styles.progressLabel, { color: palette.text }]}>
-                      正在下载安装包... {pct}%
+                      {downloadProgress.stage === 'installing'
+                        ? '下载完成，正在调起系统安装...'
+                        : `正在下载安装包... ${pct}%`}
                     </Text>
                     <Text style={[styles.progressBytes, { color: palette.textMuted }]}>
                       {formatMb(downloadProgress.bytesWritten)}
@@ -226,14 +239,16 @@ export function UpdateModal({
                       ]}
                     />
                   </View>
-                  <TouchableOpacity
-                    onPress={handleCancelDownload}
-                    style={[styles.secondaryBtn, { borderColor: palette.border, marginTop: 8 }]}
-                  >
-                    <Text style={[styles.secondaryBtnText, { color: palette.textMuted }]}>
-                      取消下载
-                    </Text>
-                  </TouchableOpacity>
+                  {downloadProgress.stage !== 'installing' ? (
+                    <TouchableOpacity
+                      onPress={handleCancelDownload}
+                      style={[styles.secondaryBtn, { borderColor: palette.border, marginTop: 8 }]}
+                    >
+                      <Text style={[styles.secondaryBtnText, { color: palette.textMuted }]}>
+                        取消下载
+                      </Text>
+                    </TouchableOpacity>
+                  ) : null}
                 </View>
               ) : (
                 <View style={styles.footerActions}>
