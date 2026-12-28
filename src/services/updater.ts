@@ -27,6 +27,20 @@ export interface UpdateCheckResult {
  */
 export const LOCAL_CHANGELOG: ReleaseInfo[] = [
   {
+    version: '0.0.3',
+    tagName: 'v0.0.3',
+    title: 'v0.0.3 — 修复帖子作者信息与屏蔽设置弹窗遮挡，置顶软件内更新入口',
+    changelog: [
+      '- 修复 PureSB 浅色主题下未同步站点深浅色状态导致作者用户名隐身的问题',
+      '- 修复帖子详情页作者行（.post-head）在窄屏下未折行导致「社区合伙人」等徽章右侧被裁切的问题',
+      '- 修复 PureSB 主题下顶栏高 z-index 与毛玻璃层叠上下文导致「屏蔽设置」弹窗顶部与底部展示不全的问题',
+      '- 将「软件内更新」入口置顶至悬浮球设置面板快捷操作下方，打开即自动检查更新并支持软件内下载安装',
+    ].join('\n'),
+    publishedAt: '2026-12-28',
+    htmlUrl: `https://github.com/${GITHUB_REPO}/releases`,
+    downloadUrl: `https://github.com/${GITHUB_REPO}/releases`,
+  },
+  {
     version: '0.0.2',
     tagName: 'v0.0.2',
     title: 'v0.0.2 — 沉浸全屏架构、边缘悬浮球与 7 套 PureSB 主题',
@@ -60,7 +74,7 @@ export const LOCAL_CHANGELOG: ReleaseInfo[] = [
 ];
 
 export function getCurrentVersion(): string {
-  return Constants.expoConfig?.version || '0.0.2';
+  return Constants.expoConfig?.version || '0.0.3';
 }
 
 export function normalizeVersion(v: string): string {

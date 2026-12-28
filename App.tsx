@@ -352,12 +352,17 @@ function MainScreen() {
 
   const handleOpenChangelog = useCallback(() => {
     setUpdateStatusMsg(null);
-    setUpdateModalMode(hasUpdate && latestRelease ? 'update' : 'changelog');
+    const hasReadyUpdate = Boolean(hasUpdate && latestRelease);
+    setUpdateModalMode(hasReadyUpdate ? 'update' : 'changelog');
     setUpdateModalVisible(true);
-    fetchReleaseHistory().then((history) => {
-      setReleaseHistory(history);
-    });
-  }, [hasUpdate, latestRelease]);
+    if (!hasReadyUpdate) {
+      handleManualCheckUpdate();
+    } else {
+      fetchReleaseHistory().then((history) => {
+        setReleaseHistory(history);
+      });
+    }
+  }, [handleManualCheckUpdate, hasUpdate, latestRelease]);
 
   return (
     <SafeAreaView

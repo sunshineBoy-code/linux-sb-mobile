@@ -316,7 +316,11 @@ export function UpdateModal({
                   <Text style={[styles.statusText, { color: palette.textMuted }]}>
                     {statusMessage}
                   </Text>
-                ) : null}
+                ) : (
+                  <Text style={[styles.statusText, { color: palette.textMuted }]}>
+                    有新版本发布时，此处将自动显示「软件内下载并安装」按钮。
+                  </Text>
+                )}
               </View>
 
               <ScrollView style={styles.bodyScroll} showsVerticalScrollIndicator={false}>

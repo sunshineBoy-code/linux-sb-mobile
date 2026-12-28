@@ -10,7 +10,8 @@ export interface InjectedScriptOptions {
 /**
  * 移动端基础排版保护：
  * - 绝不隐藏站点自带的移动端顶栏、底栏或弹窗
- * - 修正帖子作者徽章在窄屏下的换行，防止右侧被裁切
+ * - 修正帖子作者信息行（.post-head 等）在窄屏下折行，防止称号/等级徽章在右侧被裁切
+ * - 修正 PureSB 主题下 .top 的高 z-index 与 backdrop-filter 导致「屏蔽设置」等站内弹窗被遮挡/截断的问题
  */
 const MOBILE_SAFE_CSS = `
   html, body {
@@ -27,12 +28,72 @@ const MOBILE_SAFE_CSS = `
     overflow-x: auto !important;
     -webkit-overflow-scrolling: touch;
   }
+
+  /* 帖子详情页作者信息栏：允许折行，防止右侧徽章（社区合伙人/等级等）被裁切 */
+  .post-entry {
+    max-width: 100% !important;
+    box-sizing: border-box !important;
+  }
+  .post-entry > :not(.post-avatar) {
+    min-width: 0 !important;
+    max-width: 100% !important;
+  }
+  .post-head,
+  .post-head > div:not(.post-ops),
   .post-header,
   .post-author-row,
   .post-meta,
   .topic-author-meta {
     flex-wrap: wrap !important;
     max-width: 100% !important;
+    min-width: 0 !important;
+    row-gap: 4px !important;
+  }
+  .post-head a,
+  .post-head span,
+  .post-meta a,
+  .post-meta span {
+    max-width: 100% !important;
+    box-sizing: border-box !important;
+  }
+  @media (max-width: 720px) {
+    html.lsb-apple-enabled .home-shell {
+      padding: 12px 10px !important;
+    }
+    html.lsb-apple-enabled .post-head .user-uid-badge,
+    html.lsb-apple-enabled .post-head .topic-op-badge,
+    html.lsb-apple-enabled .post-head .post-forum-badge {
+      padding: 1px 6px !important;
+      font-size: 11px !important;
+    }
+  }
+
+  /* 修复 PureSB 主题下顶栏 z-index: 900 压住站内弹窗（如「屏蔽设置」）的问题 */
+  html.lsb-apple-enabled .top {
+    z-index: 20 !important;
+  }
+
+  /* 修复 PureSB 主题下「屏蔽设置」等弹窗因 backdrop-filter 与高度限制导致展示不全 */
+  html.lsb-apple-enabled .home-keyword-filter-settings,
+  html.lsb-apple-enabled .sidebar-promotions-lottery-reward-dialog,
+  html.lsb-apple-enabled .bio-card-pop {
+    background: var(--lsb-bg-solid) !important;
+    -webkit-backdrop-filter: none !important;
+    backdrop-filter: none !important;
+    box-sizing: border-box !important;
+  }
+  html.lsb-apple-enabled .home-keyword-filter-settings {
+    z-index: 1000 !important;
+    max-height: calc(100dvh - 120px) !important;
+    overflow-y: auto !important;
+    -webkit-overflow-scrolling: touch !important;
+    padding-bottom: 24px !important;
+  }
+  @media (max-width: 768px) {
+    html.lsb-apple-enabled .home-keyword-filter-settings {
+      max-height: calc(100dvh - 140px) !important;
+      padding-bottom: 72px !important;
+    }
   }
 `;
 
@@ -65,6 +126,17 @@ export function buildBeforeLoadScript(options: InjectedScriptOptions): string {
         try {
           var root = document.documentElement;
           if (!root) return false;
+
+          // 同步站点自身深浅色属性，避免浅色主题下用户名等元素沿用深色白色文字导致隐身
+          try {
+            localStorage.setItem('dark_mode_theme', appearance);
+            localStorage.setItem('color_scheme_dark_mode_theme', appearance);
+            document.cookie = 'dark_mode_theme=' + appearance + ';path=/;max-age=15552000;samesite=lax';
+          } catch (e) {}
+          root.setAttribute('data-color-scheme-mode', appearance);
+          root.setAttribute('data-color-scheme-dark-mode-theme', appearance);
+          root.setAttribute('data-dark-mode-theme', appearance);
+          root.setAttribute('data-themes-color-mode', appearance);
 
           if (enablePureSb) {
             root.classList.add('lsb-apple-enabled');
@@ -125,6 +197,22 @@ export function buildInjectedScript(options: InjectedScriptOptions): string {
         var enablePureSb = ${JSON.stringify(enablePureSb)};
         var pureSbStyle = ${JSON.stringify(pureSbStyle)};
         var appearance = ${JSON.stringify(appearance)};
+
+        // 同步站点自身深浅色模式与 PureSB 保持一致，避免深浅色错配导致用户名隐身
+        try {
+          localStorage.setItem('dark_mode_theme', appearance);
+          localStorage.setItem('color_scheme_dark_mode_theme', appearance);
+          document.cookie = 'dark_mode_theme=' + appearance + ';path=/;max-age=15552000;samesite=lax';
+        } catch (e) {}
+        root.setAttribute('data-color-scheme-mode', appearance);
+        root.setAttribute('data-color-scheme-dark-mode-theme', appearance);
+        root.setAttribute('data-dark-mode-theme', appearance);
+        root.setAttribute('data-themes-color-mode', appearance);
+        if (typeof window.__colorSchemeApplyDarkMode === 'function') {
+          try {
+            window.__colorSchemeApplyDarkMode(appearance);
+          } catch (e) {}
+        }
 
         if (enablePureSb) {
           root.classList.add('lsb-apple-enabled');

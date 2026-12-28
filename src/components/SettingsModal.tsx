@@ -153,6 +153,46 @@ export function SettingsModal({
               </TouchableOpacity>
             </View>
 
+            {/* 软件内更新入口（置顶展示，打开悬浮球即可一键检查更新） */}
+            <TouchableOpacity
+              style={[
+                styles.updateCard,
+                {
+                  backgroundColor: palette.surfaceSecondary,
+                  borderColor: hasUpdate ? palette.accent : palette.border,
+                  borderWidth: hasUpdate ? 1.5 : StyleSheet.hairlineWidth,
+                },
+              ]}
+              onPress={() => {
+                onClose();
+                onOpenChangelog();
+              }}
+            >
+              <View style={styles.rowText}>
+                <View style={styles.updateTitleRow}>
+                  <Ionicons
+                    name="cloud-download-outline"
+                    size={17}
+                    color={palette.accent}
+                  />
+                  <Text style={[styles.rowTitle, { color: palette.text }]}>
+                    软件内更新
+                  </Text>
+                  {hasUpdate ? (
+                    <View style={[styles.newPill, { backgroundColor: palette.danger }]}>
+                      <Text style={styles.newPillText}>有新版本</Text>
+                    </View>
+                  ) : null}
+                </View>
+                <Text style={[styles.rowDesc, { color: palette.textMuted }]}>
+                  {hasUpdate
+                    ? `当前 v${currentVersion} · 点击立即下载新版本并安装`
+                    : `当前 v${currentVersion} · 点击检查更新与查看日志`}
+                </Text>
+              </View>
+              <Ionicons name="chevron-forward" size={18} color={palette.textMuted} />
+            </TouchableOpacity>
+
             {/* PureSB 主题搭配 */}
             <Text style={[styles.sectionTitle, { color: palette.textMuted }]}>
               PureSB 主题搭配
@@ -271,32 +311,6 @@ export function SettingsModal({
                 );
               })}
             </View>
-
-            {/* 检查更新 */}
-            <TouchableOpacity
-              style={[styles.updateCard, { backgroundColor: palette.surfaceSecondary }]}
-              onPress={() => {
-                onClose();
-                onOpenChangelog();
-              }}
-            >
-              <View style={styles.rowText}>
-                <View style={styles.updateTitleRow}>
-                  <Text style={[styles.rowTitle, { color: palette.text }]}>
-                    版本与更新
-                  </Text>
-                  {hasUpdate ? (
-                    <View style={[styles.newPill, { backgroundColor: palette.danger }]}>
-                      <Text style={styles.newPillText}>NEW</Text>
-                    </View>
-                  ) : null}
-                </View>
-                <Text style={[styles.rowDesc, { color: palette.textMuted }]}>
-                  当前 v{currentVersion} · 点击检查更新与查看日志
-                </Text>
-              </View>
-              <Ionicons name="chevron-forward" size={18} color={palette.textMuted} />
-            </TouchableOpacity>
 
             {/* 站点地址 */}
             <Text style={[styles.sectionTitle, { color: palette.textMuted }]}>
