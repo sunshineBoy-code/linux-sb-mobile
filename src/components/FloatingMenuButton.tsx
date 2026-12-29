@@ -56,6 +56,10 @@ export function FloatingMenuButton({
 
   const posRef = useRef({ x: targetX, y: targetY });
   const dragStartRef = useRef({ x: targetX, y: targetY });
+  const lastCommittedRef = useRef<{ side: FloatingBallSide; yRatio: number } | null>(null);
+  const hasUpdateBadgeRef = useRef(hasUpdateBadge);
+  hasUpdateBadgeRef.current = hasUpdateBadge;
+
   const pan = useRef(new Animated.ValueXY({ x: targetX, y: targetY })).current;
   const idleOpacity = useRef(new Animated.Value(1)).current;
   const idleTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -69,11 +73,20 @@ export function FloatingMenuButton({
     if (idleTimerRef.current) {
       clearTimeout(idleTimerRef.current);
     }
+    if (hasUpdateBadgeRef.current) {
+      Animated.timing(idleOpacity, {
+        toValue: 1,
+        duration: 120,
+        useNativeDriver: true,
+      }).start();
+      return;
+    }
     idleTimerRef.current = setTimeout(() => {
+      if (hasUpdateBadgeRef.current) return;
       Animated.timing(idleOpacity, {
         toValue: IDLE_OPACITY,
         duration: 280,
-        useNativeDriver: false,
+        useNativeDriver: true,
       }).start();
     }, IDLE_DELAY_MS);
   }, [idleOpacity]);
@@ -85,7 +98,7 @@ export function FloatingMenuButton({
     Animated.timing(idleOpacity, {
       toValue: 1,
       duration: 120,
-      useNativeDriver: false,
+      useNativeDriver: true,
     }).start();
   }, [idleOpacity]);
 
@@ -96,12 +109,22 @@ export function FloatingMenuButton({
         clearTimeout(idleTimerRef.current);
       }
     };
-  }, [scheduleIdleDim]);
+  }, [hasUpdateBadge, scheduleIdleDim]);
 
   useEffect(() => {
+    // 如果是自身拖动松手触发的 props 回流，跳过 setValue，避免打断正在执行的弹簧吸附动画
+    const committed = lastCommittedRef.current;
+    if (
+      committed &&
+      committed.side === side &&
+      Math.abs(committed.yRatio - clampedRatio) < 0.0001
+    ) {
+      lastCommittedRef.current = null;
+      return;
+    }
     posRef.current = { x: targetX, y: targetY };
     pan.setValue({ x: targetX, y: targetY });
-  }, [pan, targetX, targetY]);
+  }, [clampedRatio, pan, side, targetX, targetY]);
 
   const panResponder = useRef(
     PanResponder.create({
@@ -146,10 +169,11 @@ export function FloatingMenuButton({
         const nextRatio = Math.min(1, Math.max(0, (snapY - b.minY) / span));
 
         posRef.current = { x: snapX, y: snapY };
+        lastCommittedRef.current = { side: nextSide, yRatio: nextRatio };
         onPositionChangeRef.current(nextSide, nextRatio);
         Animated.spring(pan, {
           toValue: { x: snapX, y: snapY },
-          useNativeDriver: false,
+          useNativeDriver: true,
           friction: 7,
           tension: 70,
         }).start();
@@ -162,7 +186,7 @@ export function FloatingMenuButton({
       style={[
         styles.wrapper,
         {
-          opacity: hasUpdateBadge ? 1 : idleOpacity,
+          opacity: idleOpacity,
           transform: pan.getTranslateTransform(),
         },
       ]}

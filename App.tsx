@@ -8,6 +8,7 @@ import {
   useColorScheme,
   View,
 } from 'react-native';
+import * as Clipboard from 'expo-clipboard';
 import { Image } from 'expo-image';
 import * as Linking from 'expo-linking';
 import { StatusBar } from 'expo-status-bar';
@@ -102,10 +103,18 @@ function MainScreen() {
 
   useEffect(() => {
     cleanupOldCachedApks();
-    loadPreferences().then((loaded) => {
+    Promise.all([
+      loadPreferences(),
+      Linking.getInitialURL().catch(() => null),
+    ]).then(([loaded, initialDeepLink]) => {
+      const deepLinkTarget = initialDeepLink
+        ? resolveDeepLinkUrl(initialDeepLink, loaded.baseUrl)
+        : null;
+      const startUrl = deepLinkTarget || loaded.baseUrl;
+
       setPrefs(loaded);
-      setSourceUrl(loaded.baseUrl);
-      setCurrentUrl(loaded.baseUrl);
+      setSourceUrl(startUrl);
+      setCurrentUrl(startUrl);
       setPrefsReady(true);
 
       checkForUpdates().then((result) => {
@@ -138,16 +147,12 @@ function MainScreen() {
 
   useEffect(() => {
     if (!prefsReady) return;
-    const handleDeepLink = (url: string | null) => {
-      if (!url) return;
+    const sub = Linking.addEventListener('url', ({ url }) => {
       const target = resolveDeepLinkUrl(url, prefs.baseUrl);
       if (target) {
         navigateWeb(target);
       }
-    };
-
-    Linking.getInitialURL().then(handleDeepLink).catch(() => {});
-    const sub = Linking.addEventListener('url', ({ url }) => handleDeepLink(url));
+    });
     return () => sub.remove();
   }, [navigateWeb, prefs.baseUrl, prefsReady]);
 
@@ -157,7 +162,12 @@ function MainScreen() {
 
   const palette = isDark ? DARK_PALETTE : LIGHT_PALETTE;
 
-  const scriptOptions = useMemo(() => ({ isDark }), [isDark]);
+  const cssFontScale = Platform.OS === 'android' ? undefined : prefs.fontScale;
+
+  const scriptOptions = useMemo(
+    () => ({ isDark, cssFontScale }),
+    [cssFontScale, isDark]
+  );
 
   const beforeLoadScript = useMemo(
     () => buildBeforeLoadScript(scriptOptions),
@@ -169,12 +179,20 @@ function MainScreen() {
     [scriptOptions]
   );
 
-  // 主题切换时立即注入生效，无需刷新页面
+  // 仅在主题或字体缩放真正变化时实时注入，避免首屏与 injectedJavaScript 重复执行
+  const prevInjectedKeyRef = useRef<string | null>(null);
   useEffect(() => {
-    if (prefsReady && webViewRef.current) {
-      webViewRef.current.injectJavaScript(injectedScript);
+    if (!prefsReady) return;
+    const key = `${isDark}:${cssFontScale ?? 100}`;
+    if (prevInjectedKeyRef.current === null) {
+      prevInjectedKeyRef.current = key;
+      return;
     }
-  }, [injectedScript, prefsReady]);
+    if (prevInjectedKeyRef.current !== key) {
+      prevInjectedKeyRef.current = key;
+      webViewRef.current?.injectJavaScript(injectedScript);
+    }
+  }, [cssFontScale, injectedScript, isDark, prefsReady]);
 
   // Android 物理返回键处理
   useEffect(() => {
@@ -287,6 +305,20 @@ function MainScreen() {
     webViewRef.current?.reload();
   }, []);
 
+  const handleGoHome = useCallback(() => {
+    navigateWeb(prefs.baseUrl);
+  }, [navigateWeb, prefs.baseUrl]);
+
+  const handleCopyLink = useCallback(async () => {
+    const targetUrl = currentUrl || prefs.baseUrl;
+    try {
+      await Clipboard.setStringAsync(targetUrl);
+      showToast('已复制当前链接');
+    } catch {
+      showToast('复制失败');
+    }
+  }, [currentUrl, prefs.baseUrl]);
+
   const handleOpenExternal = useCallback(() => {
     Linking.openURL(currentUrl || prefs.baseUrl).catch(() => {});
   }, [currentUrl, prefs.baseUrl]);
@@ -387,6 +419,7 @@ function MainScreen() {
             style={styles.webview}
             injectedJavaScriptBeforeContentLoaded={beforeLoadScript}
             injectedJavaScript={injectedScript}
+            textZoom={Platform.OS === 'android' ? prefs.fontScale : undefined}
             javaScriptEnabled
             domStorageEnabled
             sharedCookiesEnabled
@@ -410,7 +443,17 @@ function MainScreen() {
             }}
             onError={({ nativeEvent }) => {
               setIsLoading(false);
+              // 忽略快速跳转或取消请求触发的中断错误
+              if (nativeEvent.code === -999 || /ERR_ABORTED/i.test(nativeEvent.description || '')) {
+                return;
+              }
               setErrorMessage(nativeEvent.description || '网络请求失败');
+            }}
+            onHttpError={({ nativeEvent }) => {
+              if (nativeEvent.statusCode >= 500) {
+                setIsLoading(false);
+                setErrorMessage(`服务器暂时无法响应（HTTP ${nativeEvent.statusCode}）`);
+              }
             }}
             onRenderProcessGone={() => {
               setWebViewKey((k) => k + 1);
@@ -466,7 +509,9 @@ function MainScreen() {
         onClose={() => setSettingsVisible(false)}
         onUpdatePrefs={handleUpdatePrefs}
         onReload={handleReload}
+        onGoHome={handleGoHome}
         onScrollToTop={handleScrollToTop}
+        onCopyLink={handleCopyLink}
         onShare={handleShare}
         onOpenExternal={handleOpenExternal}
         onClearCache={handleClearCache}

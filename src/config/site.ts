@@ -52,7 +52,7 @@ export function isInternalUrl(url: string, baseUrl: string = DEFAULT_BASE_URL): 
   return INTERNAL_HOST_PATTERNS.some((pattern) => pattern.test(hostname));
 }
 
-export function normalizeSiteUrl(input: string): string {
+export function parseSiteUrl(input: string): string | null {
   const trimmed = input.trim();
   if (!trimmed) {
     return DEFAULT_BASE_URL;
@@ -60,8 +60,18 @@ export function normalizeSiteUrl(input: string): string {
   const withProtocol = /^https?:\/\//i.test(trimmed) ? trimmed : `https://${trimmed}`;
   try {
     const parsed = new URL(withProtocol);
+    if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+      return null;
+    }
+    if (!parsed.hostname || !parsed.hostname.includes('.')) {
+      return null;
+    }
     return parsed.origin + (parsed.pathname === '/' ? '' : parsed.pathname);
   } catch {
-    return DEFAULT_BASE_URL;
+    return null;
   }
+}
+
+export function normalizeSiteUrl(input: string): string {
+  return parseSiteUrl(input) ?? DEFAULT_BASE_URL;
 }

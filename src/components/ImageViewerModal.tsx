@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   Alert,
@@ -15,12 +15,14 @@ import {
   type NativeSyntheticEvent,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
+import * as Clipboard from 'expo-clipboard';
 import { File, Paths } from 'expo-file-system';
 import { Image } from 'expo-image';
 import * as Linking from 'expo-linking';
 import { Asset, requestPermissionsAsync } from 'expo-media-library';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { showToast } from './ToastHost';
+import { DARK_PALETTE } from '../theme/colors';
+import { showToast, ToastHost } from './ToastHost';
 
 interface ImageViewerModalProps {
   visible: boolean;
@@ -48,17 +50,27 @@ export function ImageViewerModal({
   const insets = useSafeAreaInsets();
   const { width, height } = useWindowDimensions();
   const lastTapRef = useRef(0);
+  const singleTapTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const pagerRef = useRef<FlatList<string>>(null);
 
   const safeInitialIndex = Math.max(0, Math.min(initialIndex, Math.max(urls.length - 1, 0)));
   const [index, setIndex] = useState(safeInitialIndex);
   const [zoomed, setZoomed] = useState(false);
   const [saving, setSaving] = useState(false);
+  const [loadingIndices, setLoadingIndices] = useState<Record<number, boolean>>({});
+  const [errorIndices, setErrorIndices] = useState<Record<number, boolean>>({});
+
+  const imageHeaders = useMemo(
+    () => (refererUrl ? { Referer: refererUrl } : undefined),
+    [refererUrl]
+  );
 
   useEffect(() => {
     const nextIdx = Math.max(0, Math.min(initialIndex, Math.max(urls.length - 1, 0)));
     setIndex(nextIdx);
     setZoomed(false);
+    setLoadingIndices({});
+    setErrorIndices({});
     if (visible && urls.length > 0) {
       requestAnimationFrame(() => {
         pagerRef.current?.scrollToIndex({ index: nextIdx, animated: false });
@@ -66,18 +78,39 @@ export function ImageViewerModal({
     }
   }, [initialIndex, urls, visible]);
 
+  useEffect(() => {
+    return () => {
+      if (singleTapTimerRef.current) {
+        clearTimeout(singleTapTimerRef.current);
+      }
+    };
+  }, []);
+
   const currentUrl = urls[index] || '';
   const stageHeight = Math.max(height - 160, 320);
 
   const handleImageTap = useCallback(() => {
     const now = Date.now();
-    if (now - lastTapRef.current < 280) {
+    if (now - lastTapRef.current < 260) {
+      if (singleTapTimerRef.current) {
+        clearTimeout(singleTapTimerRef.current);
+        singleTapTimerRef.current = null;
+      }
       setZoomed((z) => !z);
       lastTapRef.current = 0;
     } else {
       lastTapRef.current = now;
+      if (singleTapTimerRef.current) {
+        clearTimeout(singleTapTimerRef.current);
+      }
+      singleTapTimerRef.current = setTimeout(() => {
+        singleTapTimerRef.current = null;
+        if (!zoomed) {
+          onClose();
+        }
+      }, 260);
     }
-  }, []);
+  }, [onClose, zoomed]);
 
   const jumpToIndex = useCallback(
     (nextIdx: number) => {
@@ -101,6 +134,16 @@ export function ImageViewerModal({
     [index, urls.length, width]
   );
 
+  const handleCopyUrl = useCallback(async () => {
+    if (!currentUrl) return;
+    try {
+      await Clipboard.setStringAsync(currentUrl);
+      showToast('已复制图片链接');
+    } catch {
+      showToast('复制失败');
+    }
+  }, [currentUrl]);
+
   const handleSave = async () => {
     if (!currentUrl || saving) return;
     setSaving(true);
@@ -116,7 +159,7 @@ export function ImageViewerModal({
       tempFile = new File(Paths.cache, `lsb_img_${Date.now()}.${ext}`);
       const downloaded = await File.downloadFileAsync(currentUrl, tempFile, {
         idempotent: true,
-        headers: refererUrl ? { Referer: refererUrl } : undefined,
+        headers: imageHeaders,
       });
 
       await Asset.create(downloaded.uri);
@@ -145,7 +188,7 @@ export function ImageViewerModal({
         <View style={[styles.topBar, { paddingTop: Math.max(insets.top, 12) }]}>
           <Text style={styles.counter}>
             {urls.length > 1 ? `${index + 1} / ${urls.length}` : '图片预览'}
-            {zoomed ? ' · 已放大 (双击还原)' : ' · 双击放大'}
+            {zoomed ? ' · 已放大 (双击还原)' : ' · 单击关闭 / 双击放大'}
           </Text>
           <TouchableOpacity onPress={onClose} style={styles.iconBtn}>
             <Ionicons name="close" size={26} color="#FFFFFF" />
@@ -170,6 +213,8 @@ export function ImageViewerModal({
             onMomentumScrollEnd={handleMomentumScrollEnd}
             renderItem={({ item, index: itemIdx }) => {
               const isCurrentZoomed = zoomed && itemIdx === index;
+              const isImgLoading = Boolean(loadingIndices[itemIdx]);
+              const isImgError = Boolean(errorIndices[itemIdx]);
               return (
                 <View style={{ width, height: stageHeight, justifyContent: 'center' }}>
                   <ScrollView
@@ -188,7 +233,7 @@ export function ImageViewerModal({
                     >
                       <Pressable onPress={handleImageTap}>
                         <Image
-                          source={{ uri: item }}
+                          source={{ uri: item, headers: imageHeaders }}
                           style={{
                             width: isCurrentZoomed ? width * 2.2 : width,
                             height: isCurrentZoomed ? stageHeight * 2.2 : stageHeight,
@@ -196,10 +241,34 @@ export function ImageViewerModal({
                           contentFit="contain"
                           cachePolicy="memory-disk"
                           transition={120}
+                          onLoadStart={() => {
+                            setLoadingIndices((prev) => ({ ...prev, [itemIdx]: true }));
+                            setErrorIndices((prev) => ({ ...prev, [itemIdx]: false }));
+                          }}
+                          onLoadEnd={() => {
+                            setLoadingIndices((prev) => ({ ...prev, [itemIdx]: false }));
+                          }}
+                          onError={() => {
+                            setLoadingIndices((prev) => ({ ...prev, [itemIdx]: false }));
+                            setErrorIndices((prev) => ({ ...prev, [itemIdx]: true }));
+                          }}
                         />
                       </Pressable>
                     </ScrollView>
                   </ScrollView>
+
+                  {isImgLoading ? (
+                    <View style={styles.stateOverlay} pointerEvents="none">
+                      <ActivityIndicator size="large" color="#FFFFFF" />
+                    </View>
+                  ) : null}
+
+                  {isImgError ? (
+                    <View style={styles.stateOverlay} pointerEvents="none">
+                      <Ionicons name="image-outline" size={40} color="rgba(255,255,255,0.65)" />
+                      <Text style={styles.errorHint}>图片加载失败，可点击下方「原图」查看</Text>
+                    </View>
+                  ) : null}
                 </View>
               );
             }}
@@ -231,7 +300,7 @@ export function ImageViewerModal({
           >
             <Ionicons
               name={zoomed ? 'contract-outline' : 'expand-outline'}
-              size={19}
+              size={18}
               color="#FFFFFF"
             />
             <Text style={styles.actionText}>{zoomed ? '还原' : '放大'}</Text>
@@ -245,19 +314,26 @@ export function ImageViewerModal({
             {saving ? (
               <ActivityIndicator size="small" color="#FFFFFF" />
             ) : (
-              <Ionicons name="download-outline" size={19} color="#FFFFFF" />
+              <Ionicons name="download-outline" size={18} color="#FFFFFF" />
             )}
-            <Text style={styles.actionText}>{saving ? '保存中...' : '保存相册'}</Text>
+            <Text style={styles.actionText}>{saving ? '保存中...' : '保存'}</Text>
+          </TouchableOpacity>
+
+          <TouchableOpacity style={styles.actionBtn} onPress={handleCopyUrl}>
+            <Ionicons name="copy-outline" size={18} color="#FFFFFF" />
+            <Text style={styles.actionText}>复制</Text>
           </TouchableOpacity>
 
           <TouchableOpacity
             style={styles.actionBtn}
             onPress={() => Linking.openURL(currentUrl).catch(() => {})}
           >
-            <Ionicons name="open-outline" size={19} color="#FFFFFF" />
+            <Ionicons name="open-outline" size={18} color="#FFFFFF" />
             <Text style={styles.actionText}>原图</Text>
           </TouchableOpacity>
         </View>
+
+        {visible ? <ToastHost palette={DARK_PALETTE} /> : null}
       </View>
     </Modal>
   );
@@ -293,6 +369,20 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
+  stateOverlay: {
+    position: 'absolute',
+    top: 0,
+    left: 0,
+    right: 0,
+    bottom: 0,
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 10,
+  },
+  errorHint: {
+    color: 'rgba(255,255,255,0.75)',
+    fontSize: 13,
+  },
   navArrow: {
     position: 'absolute',
     width: 42,
@@ -312,22 +402,22 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
-    gap: 10,
+    gap: 8,
     paddingTop: 12,
-    paddingHorizontal: 16,
+    paddingHorizontal: 12,
   },
   actionBtn: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 5,
     backgroundColor: 'rgba(255,255,255,0.16)',
-    paddingHorizontal: 14,
+    paddingHorizontal: 13,
     paddingVertical: 10,
     borderRadius: 999,
   },
   actionText: {
     color: '#FFFFFF',
-    fontSize: 13.5,
+    fontSize: 13,
     fontWeight: '600',
   },
 });

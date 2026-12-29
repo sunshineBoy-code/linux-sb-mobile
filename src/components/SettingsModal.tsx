@@ -1,6 +1,8 @@
 import React, { useEffect, useState } from 'react';
 import {
+  KeyboardAvoidingView,
   Modal,
+  Platform,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -11,9 +13,10 @@ import {
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { DEFAULT_BASE_URL, normalizeSiteUrl } from '../config/site';
-import type { ThemeMode, UserPreferences } from '../storage/preferences';
+import { DEFAULT_BASE_URL, parseSiteUrl } from '../config/site';
+import type { FontScale, ThemeMode, UserPreferences } from '../storage/preferences';
 import type { AppPalette } from '../theme/colors';
+import { showToast, ToastHost } from './ToastHost';
 
 interface SettingsModalProps {
   visible: boolean;
@@ -26,7 +29,9 @@ interface SettingsModalProps {
   onClose: () => void;
   onUpdatePrefs: (next: Partial<UserPreferences>) => void;
   onReload: () => void;
+  onGoHome: () => void;
   onScrollToTop: () => void;
+  onCopyLink: () => void;
   onShare: () => void;
   onOpenExternal: () => void;
   onClearCache: () => void;
@@ -37,6 +42,13 @@ const THEME_OPTIONS: { value: ThemeMode; label: string }[] = [
   { value: 'system', label: '跟随系统' },
   { value: 'light', label: '浅色' },
   { value: 'dark', label: '深色' },
+];
+
+const FONT_SCALE_OPTIONS: { value: FontScale; label: string }[] = [
+  { value: 90, label: '偏小' },
+  { value: 100, label: '标准' },
+  { value: 110, label: '偏大' },
+  { value: 120, label: '超大' },
 ];
 
 export function SettingsModal({
@@ -50,7 +62,9 @@ export function SettingsModal({
   onClose,
   onUpdatePrefs,
   onReload,
+  onGoHome,
   onScrollToTop,
+  onCopyLink,
   onShare,
   onOpenExternal,
   onClearCache,
@@ -64,9 +78,13 @@ export function SettingsModal({
   }, [prefs.baseUrl, visible]);
 
   const handleApplySite = () => {
-    const normalized = normalizeSiteUrl(siteInput);
-    setSiteInput(normalized);
-    onUpdatePrefs({ baseUrl: normalized });
+    const parsed = parseSiteUrl(siteInput);
+    if (!parsed) {
+      showToast('站点地址格式无效，请检查后重试');
+      return;
+    }
+    setSiteInput(parsed);
+    onUpdatePrefs({ baseUrl: parsed });
     onClose();
   };
 
@@ -77,7 +95,10 @@ export function SettingsModal({
       animationType="slide"
       onRequestClose={onClose}
     >
-      <View style={styles.overlay}>
+      <KeyboardAvoidingView
+        style={styles.overlay}
+        behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+      >
         <Pressable style={styles.backdrop} onPress={onClose} />
 
         <View
@@ -105,63 +126,92 @@ export function SettingsModal({
             </TouchableOpacity>
           </View>
 
-          <ScrollView showsVerticalScrollIndicator={false}>
-            {/* 常用快捷操作 */}
-            <View style={styles.quickGrid}>
-              <TouchableOpacity
-                style={[styles.quickItem, { backgroundColor: palette.surfaceSecondary }]}
-                onPress={() => {
-                  onClose();
-                  onReload();
-                }}
-              >
-                <Ionicons name="refresh-outline" size={20} color={palette.accent} />
-                <Text style={[styles.quickLabel, { color: palette.text }]}>刷新</Text>
-              </TouchableOpacity>
+          <ScrollView
+            showsVerticalScrollIndicator={false}
+            keyboardShouldPersistTaps="handled"
+          >
+            {/* 常用快捷操作（两排布局，触控面积更宽裕） */}
+            <View style={styles.quickSection}>
+              <View style={styles.quickRow}>
+                <TouchableOpacity
+                  style={[styles.quickItem, { backgroundColor: palette.surfaceSecondary }]}
+                  onPress={() => {
+                    onClose();
+                    onReload();
+                  }}
+                >
+                  <Ionicons name="refresh-outline" size={20} color={palette.accent} />
+                  <Text style={[styles.quickLabel, { color: palette.text }]}>刷新</Text>
+                </TouchableOpacity>
 
-              <TouchableOpacity
-                style={[styles.quickItem, { backgroundColor: palette.surfaceSecondary }]}
-                onPress={() => {
-                  onClose();
-                  onScrollToTop();
-                }}
-              >
-                <Ionicons name="arrow-up-circle-outline" size={20} color={palette.accent} />
-                <Text style={[styles.quickLabel, { color: palette.text }]}>回顶部</Text>
-              </TouchableOpacity>
+                <TouchableOpacity
+                  style={[styles.quickItem, { backgroundColor: palette.surfaceSecondary }]}
+                  onPress={() => {
+                    onClose();
+                    onGoHome();
+                  }}
+                >
+                  <Ionicons name="home-outline" size={20} color={palette.accent} />
+                  <Text style={[styles.quickLabel, { color: palette.text }]}>回首页</Text>
+                </TouchableOpacity>
 
-              <TouchableOpacity
-                style={[styles.quickItem, { backgroundColor: palette.surfaceSecondary }]}
-                onPress={() => {
-                  onClose();
-                  onShare();
-                }}
-              >
-                <Ionicons name="share-social-outline" size={20} color={palette.accent} />
-                <Text style={[styles.quickLabel, { color: palette.text }]}>分享</Text>
-              </TouchableOpacity>
+                <TouchableOpacity
+                  style={[styles.quickItem, { backgroundColor: palette.surfaceSecondary }]}
+                  onPress={() => {
+                    onClose();
+                    onScrollToTop();
+                  }}
+                >
+                  <Ionicons name="arrow-up-circle-outline" size={20} color={palette.accent} />
+                  <Text style={[styles.quickLabel, { color: palette.text }]}>回顶部</Text>
+                </TouchableOpacity>
 
-              <TouchableOpacity
-                style={[styles.quickItem, { backgroundColor: palette.surfaceSecondary }]}
-                onPress={() => {
-                  onClose();
-                  onOpenExternal();
-                }}
-              >
-                <Ionicons name="compass-outline" size={20} color={palette.accent} />
-                <Text style={[styles.quickLabel, { color: palette.text }]}>浏览器</Text>
-              </TouchableOpacity>
+                <TouchableOpacity
+                  style={[styles.quickItem, { backgroundColor: palette.surfaceSecondary }]}
+                  onPress={() => {
+                    onClose();
+                    onShare();
+                  }}
+                >
+                  <Ionicons name="share-social-outline" size={20} color={palette.accent} />
+                  <Text style={[styles.quickLabel, { color: palette.text }]}>分享</Text>
+                </TouchableOpacity>
+              </View>
 
-              <TouchableOpacity
-                style={[styles.quickItem, { backgroundColor: palette.surfaceSecondary }]}
-                onPress={() => {
-                  onClose();
-                  onClearCache();
-                }}
-              >
-                <Ionicons name="trash-outline" size={20} color={palette.danger} />
-                <Text style={[styles.quickLabel, { color: palette.text }]}>清缓存</Text>
-              </TouchableOpacity>
+              <View style={styles.quickRow}>
+                <TouchableOpacity
+                  style={[styles.quickItem, { backgroundColor: palette.surfaceSecondary }]}
+                  onPress={() => {
+                    onClose();
+                    onCopyLink();
+                  }}
+                >
+                  <Ionicons name="link-outline" size={20} color={palette.accent} />
+                  <Text style={[styles.quickLabel, { color: palette.text }]}>复制链接</Text>
+                </TouchableOpacity>
+
+                <TouchableOpacity
+                  style={[styles.quickItem, { backgroundColor: palette.surfaceSecondary }]}
+                  onPress={() => {
+                    onClose();
+                    onOpenExternal();
+                  }}
+                >
+                  <Ionicons name="compass-outline" size={20} color={palette.accent} />
+                  <Text style={[styles.quickLabel, { color: palette.text }]}>浏览器</Text>
+                </TouchableOpacity>
+
+                <TouchableOpacity
+                  style={[styles.quickItem, { backgroundColor: palette.surfaceSecondary }]}
+                  onPress={() => {
+                    onClose();
+                    onClearCache();
+                  }}
+                >
+                  <Ionicons name="trash-outline" size={20} color={palette.danger} />
+                  <Text style={[styles.quickLabel, { color: palette.text }]}>清缓存</Text>
+                </TouchableOpacity>
+              </View>
             </View>
 
             {/* 软件内更新入口（置顶展示，打开悬浮球即可一键检查更新） */}
@@ -238,6 +288,40 @@ export function SettingsModal({
               })}
             </View>
 
+            {/* 网页字体大小 */}
+            <Text style={[styles.sectionTitle, { color: palette.textMuted }]}>
+              网页字体大小（{prefs.fontScale}%）
+            </Text>
+            <View
+              style={[
+                styles.segmentRow,
+                { backgroundColor: palette.surfaceSecondary },
+              ]}
+            >
+              {FONT_SCALE_OPTIONS.map((opt) => {
+                const active = prefs.fontScale === opt.value;
+                return (
+                  <TouchableOpacity
+                    key={opt.value}
+                    onPress={() => onUpdatePrefs({ fontScale: opt.value })}
+                    style={[
+                      styles.segmentItem,
+                      active && { backgroundColor: palette.accent },
+                    ]}
+                  >
+                    <Text
+                      style={[
+                        styles.segmentText,
+                        { color: active ? '#FFFFFF' : palette.text },
+                      ]}
+                    >
+                      {opt.label}
+                    </Text>
+                  </TouchableOpacity>
+                );
+              })}
+            </View>
+
             {/* 站点地址 */}
             <Text style={[styles.sectionTitle, { color: palette.textMuted }]}>
               站点地址（支持镜像域名）
@@ -281,7 +365,9 @@ export function SettingsModal({
             </View>
           </ScrollView>
         </View>
-      </View>
+
+        {visible ? <ToastHost palette={palette} /> : null}
+      </KeyboardAvoidingView>
     </Modal>
   );
 }
@@ -333,11 +419,14 @@ const styles = StyleSheet.create({
   closeBtn: {
     padding: 4,
   },
-  quickGrid: {
+  quickSection: {
+    gap: 8,
+    marginBottom: 14,
+  },
+  quickRow: {
     flexDirection: 'row',
     justifyContent: 'space-between',
     gap: 8,
-    marginBottom: 14,
   },
   quickItem: {
     flex: 1,

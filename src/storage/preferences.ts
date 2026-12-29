@@ -3,10 +3,12 @@ import { DEFAULT_BASE_URL } from '../config/site';
 
 export type ThemeMode = 'system' | 'light' | 'dark';
 export type FloatingBallSide = 'left' | 'right';
+export type FontScale = 90 | 100 | 110 | 120;
 
 export interface UserPreferences {
   baseUrl: string;
   themeMode: ThemeMode;
+  fontScale: FontScale;
   ignoredUpdateVersion: string | null;
   floatingBallSide: FloatingBallSide;
   floatingBallYRatio: number;
@@ -17,10 +19,13 @@ const STORAGE_KEY = 'linux_sb_mobile_prefs_v3';
 export const DEFAULT_PREFERENCES: UserPreferences = {
   baseUrl: DEFAULT_BASE_URL,
   themeMode: 'system',
+  fontScale: 100,
   ignoredUpdateVersion: null,
   floatingBallSide: 'right',
   floatingBallYRatio: 0.78,
 };
+
+const VALID_FONT_SCALES: FontScale[] = [90, 100, 110, 120];
 
 export async function loadPreferences(): Promise<UserPreferences> {
   try {
@@ -29,10 +34,20 @@ export async function loadPreferences(): Promise<UserPreferences> {
       return DEFAULT_PREFERENCES;
     }
     const parsed = JSON.parse(raw) as Partial<UserPreferences>;
-    return {
+    const merged: UserPreferences = {
       ...DEFAULT_PREFERENCES,
       ...parsed,
     };
+    if (!VALID_FONT_SCALES.includes(merged.fontScale)) {
+      merged.fontScale = DEFAULT_PREFERENCES.fontScale;
+    }
+    if (merged.floatingBallSide !== 'left' && merged.floatingBallSide !== 'right') {
+      merged.floatingBallSide = DEFAULT_PREFERENCES.floatingBallSide;
+    }
+    if (!Number.isFinite(merged.floatingBallYRatio)) {
+      merged.floatingBallYRatio = DEFAULT_PREFERENCES.floatingBallYRatio;
+    }
+    return merged;
   } catch {
     return DEFAULT_PREFERENCES;
   }

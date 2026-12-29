@@ -5,7 +5,9 @@ import type { AppPalette } from '../theme/colors';
 
 type ToastListener = (message: string, durationMs: number) => void;
 
-const listeners = new Set<ToastListener>();
+// 维护已挂载的 ToastHost 栈：始终由最顶层挂载的 Host（例如当前打开的 Modal 内 Host）展示，
+// 避免原生 Modal 窗口遮挡主界面上的 Toast 提示。
+const hostStack: ToastListener[] = [];
 
 /**
  * 跨平台轻提示（Android & iOS 一致体验）
@@ -13,7 +15,10 @@ const listeners = new Set<ToastListener>();
 export function showToast(message: string, durationMs = 2000): void {
   const text = message.trim();
   if (!text) return;
-  listeners.forEach((fn) => fn(text, durationMs));
+  const activeHost = hostStack[hostStack.length - 1];
+  if (activeHost) {
+    activeHost(text, durationMs);
+  }
 }
 
 interface ToastHostProps {
@@ -49,9 +54,12 @@ export function ToastHost({ palette }: ToastHostProps) {
       }, durationMs);
     };
 
-    listeners.add(handleToast);
+    hostStack.push(handleToast);
     return () => {
-      listeners.delete(handleToast);
+      const idx = hostStack.lastIndexOf(handleToast);
+      if (idx !== -1) {
+        hostStack.splice(idx, 1);
+      }
       if (timerRef.current) clearTimeout(timerRef.current);
     };
   }, [opacity]);

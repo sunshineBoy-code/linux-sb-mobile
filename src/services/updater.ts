@@ -27,9 +27,25 @@ export interface UpdateCheckResult {
  */
 export const LOCAL_CHANGELOG: ReleaseInfo[] = [
   {
+    version: '0.0.6',
+    tagName: 'v0.0.6',
+    title: 'v0.0.6 — 交互体验全面打磨、字体缩放、复制链接与多项细节修复',
+    changelog: [
+      '- 修复大图保存与更新弹窗内的 Toast 提示被原生 Modal 遮挡的问题',
+      '- 修复悬浮球拖动松手后吸附动画被打断的问题，并全面启用原生动画驱动提升跟手度',
+      '- 修复 Android 更新弹窗缺少「忽略此版本」入口及冷启动 Deep Link 二次跳转竞态',
+      '- 优化大图预览：附加防盗链 Referer 头、新增加载中与失败提示、支持单击关闭及复制图片链接',
+      '- 设置面板新增「回首页」「复制链接」快捷操作、「网页字体大小（90%–120%）」调节与键盘避让、站点地址校验',
+      '- 优化帖子图片点击拦截（放行带外链跳转的图片）、WebView 5xx 错误提示与 APK 原子下载复用',
+    ].join('\n'),
+    publishedAt: '2026-12-29',
+    htmlUrl: `https://github.com/${GITHUB_REPO}/releases`,
+    downloadUrl: `https://github.com/${GITHUB_REPO}/releases`,
+  },
+  {
     version: '0.0.5',
     tagName: 'v0.0.5',
-    title: 'v0.0.5 — 稳定性优化、外链分流、分享功能与 iOS 未签名 IPA 自动构建',
+    title: 'v0.0.5 — 稳定性优化、外链分流与一键分享',
     changelog: [
       '- 新增 WebView 渲染进程崩溃自动恢复，减少后台切回白屏问题',
       '- 优化外链分流：GitHub 仅保留 OAuth 登录路径在应用内打开，帖子中的 GitHub 仓库链接交由外部浏览器打开',
@@ -37,7 +53,6 @@ export const LOCAL_CHANGELOG: ReleaseInfo[] = [
       '- 设置面板新增「分享」快捷操作，支持一键调用系统分享当前帖子链接',
       '- 大图保存相册时附加 Referer 防盗链头并在保存后自动清理临时缓存文件',
       '- 启动时自动清理旧版本残留 APK 缓存，并移除未使用的依赖包精简安装体积',
-      '- 新增 GitHub Actions iOS 未签名 IPA 自动打包产物（支持巨魔 / AltStore / SideStore 自签安装）',
     ].join('\n'),
     publishedAt: '2026-12-28',
     htmlUrl: `https://github.com/${GITHUB_REPO}/releases`,
@@ -105,7 +120,7 @@ export const LOCAL_CHANGELOG: ReleaseInfo[] = [
 ];
 
 export function getCurrentVersion(): string {
-  return Constants.expoConfig?.version || '0.0.5';
+  return Constants.expoConfig?.version || '0.0.6';
 }
 
 /**
@@ -119,6 +134,14 @@ export function cleanupOldCachedApks(): void {
     const entries = cacheDir.list();
     for (const entry of entries) {
       if (!(entry instanceof File)) continue;
+      if (/^linux-sb-.+\.apk\.part$/i.test(entry.name)) {
+        try {
+          entry.delete();
+        } catch {
+          // ignore
+        }
+        continue;
+      }
       const match = entry.name.match(/^linux-sb-(.+)\.apk$/i);
       if (!match) continue;
       const cachedVer = match[1].replace(/_/g, '.');
@@ -292,28 +315,55 @@ export function startInAppApkUpdate(
 
     const safeVer = normalizeVersion(version).replace(/[^0-9A-Za-z._-]/g, '_') || 'latest';
     const targetFile = new File(Paths.cache, `linux-sb-${safeVer}.apk`);
-    if (targetFile.exists) {
-      targetFile.delete();
-    }
+    const partFile = new File(Paths.cache, `linux-sb-${safeVer}.apk.part`);
 
-    task = File.createDownloadTask(downloadUrl, targetFile, {
-      onProgress: ({ bytesWritten, totalBytes }) => {
-        if (cancelled) return;
-        const progress =
-          totalBytes > 0 ? Math.min(1, Math.max(0, bytesWritten / totalBytes)) : 0;
-        onProgress?.({ progress, bytesWritten, totalBytes, stage: 'downloading' });
-      },
-    });
+    const cleanupPartFile = () => {
+      try {
+        if (partFile.exists) {
+          partFile.delete();
+        }
+      } catch {
+        // ignore
+      }
+    };
 
-    const downloaded = await task.downloadAsync();
-    if (cancelled || !downloaded) {
-      throw new Error('下载已取消');
+    // 若同版本已完成下载并重命名为正式 APK，则直接复用免重复下载
+    let readyFile = targetFile;
+    if (!targetFile.exists || targetFile.size <= 0) {
+      cleanupPartFile();
+      task = File.createDownloadTask(downloadUrl, partFile, {
+        onProgress: ({ bytesWritten, totalBytes }) => {
+          if (cancelled) return;
+          const progress =
+            totalBytes > 0 ? Math.min(1, Math.max(0, bytesWritten / totalBytes)) : 0;
+          onProgress?.({ progress, bytesWritten, totalBytes, stage: 'downloading' });
+        },
+      });
+
+      let downloaded: File | null = null;
+      try {
+        downloaded = await task.downloadAsync();
+      } catch (err) {
+        cleanupPartFile();
+        throw err;
+      }
+
+      if (cancelled || !downloaded || !partFile.exists) {
+        cleanupPartFile();
+        throw new Error('下载已取消');
+      }
+
+      if (targetFile.exists) {
+        targetFile.delete();
+      }
+      partFile.move(targetFile);
+      readyFile = targetFile;
     }
 
     onProgress?.({
       progress: 1,
-      bytesWritten: downloaded.size,
-      totalBytes: downloaded.size,
+      bytesWritten: readyFile.size,
+      totalBytes: readyFile.size,
       stage: 'installing',
     });
 
@@ -324,7 +374,7 @@ export function startInAppApkUpdate(
     installerInFlight = true;
     try {
       await IntentLauncher.startActivityAsync('android.intent.action.VIEW', {
-        data: downloaded.contentUri,
+        data: readyFile.contentUri,
         type: 'application/vnd.android.package-archive',
         flags: 0x00000001,
       });

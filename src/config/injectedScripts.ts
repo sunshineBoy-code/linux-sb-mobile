@@ -1,5 +1,7 @@
 export interface InjectedScriptOptions {
   isDark: boolean;
+  /** 仅在非 Android 平台通过 CSS 生效（Android 使用 WebView 原生 textZoom） */
+  cssFontScale?: number;
 }
 
 /**
@@ -7,12 +9,22 @@ export interface InjectedScriptOptions {
  * - 保持站点原生外观，绝不隐藏站点自带的移动端顶栏、底栏或弹窗
  * - 修正帖子作者信息行（.post-head 等）在窄屏下折行，防止称号/等级徽章在右侧被裁切
  */
-const MOBILE_SAFE_CSS = `
+function buildMobileSafeCss(cssFontScale?: number): string {
+  const fontScaleCss =
+    cssFontScale && cssFontScale !== 100
+      ? `
+  html {
+    -webkit-text-size-adjust: ${cssFontScale}% !important;
+    text-size-adjust: ${cssFontScale}% !important;
+  }`
+      : '';
+
+  return `
   html, body {
     max-width: 100vw !important;
     overflow-x: hidden !important;
     -webkit-tap-highlight-color: transparent;
-  }
+  }${fontScaleCss}
   img, video, iframe {
     max-width: 100% !important;
     height: auto;
@@ -51,22 +63,26 @@ const MOBILE_SAFE_CSS = `
     box-sizing: border-box !important;
   }
 `.trim();
+}
 
-/**
- * 页面首帧渲染前注入：同步深浅色状态并注入移动端基础排版保护
- */
-export function buildBeforeLoadScript(options: InjectedScriptOptions): string {
+function buildAppearanceAndStyleSnippet(
+  options: InjectedScriptOptions,
+  applySiteHook: boolean
+): string {
   const appearance = options.isDark ? 'dark' : 'light';
+  const cssText = buildMobileSafeCss(options.cssFontScale);
+  const siteHook = applySiteHook
+    ? `
+          if (typeof window.__colorSchemeApplyDarkMode === 'function') {
+            try {
+              window.__colorSchemeApplyDarkMode(appearance);
+            } catch (e) {}
+          }`
+    : '';
 
   return `
-    (function() {
-      var appearance = ${JSON.stringify(appearance)};
-      var cssText = ${JSON.stringify(MOBILE_SAFE_CSS)};
-
-      function applyStyleEarly() {
-        try {
-          var root = document.documentElement;
-          if (!root) return false;
+          var appearance = ${JSON.stringify(appearance)};
+          var cssText = ${JSON.stringify(cssText)};
 
           try {
             localStorage.setItem('dark_mode_theme', appearance);
@@ -76,12 +92,7 @@ export function buildBeforeLoadScript(options: InjectedScriptOptions): string {
           root.setAttribute('data-color-scheme-mode', appearance);
           root.setAttribute('data-color-scheme-dark-mode-theme', appearance);
           root.setAttribute('data-dark-mode-theme', appearance);
-          root.setAttribute('data-themes-color-mode', appearance);
-
-          root.classList.remove('lsb-apple-enabled');
-          root.removeAttribute('data-lsb-theme');
-          root.removeAttribute('data-lsb-appearance');
-          root.removeAttribute('data-lsb-glass');
+          root.setAttribute('data-themes-color-mode', appearance);${siteHook}
 
           var STYLE_ID = 'lsb-mobile-enhanced-style';
           var existing = document.getElementById(STYLE_ID);
@@ -96,6 +107,20 @@ export function buildBeforeLoadScript(options: InjectedScriptOptions): string {
             style.appendChild(document.createTextNode(cssText));
             (document.head || root).appendChild(style);
           }
+  `;
+}
+
+/**
+ * 页面首帧渲染前注入：同步深浅色状态并注入移动端基础排版保护
+ */
+export function buildBeforeLoadScript(options: InjectedScriptOptions): string {
+  return `
+    (function() {
+      function applyStyleEarly() {
+        try {
+          var root = document.documentElement;
+          if (!root) return false;
+          ${buildAppearanceAndStyleSnippet(options, false)}
           return true;
         } catch (e) {
           return false;
@@ -112,52 +137,17 @@ export function buildBeforeLoadScript(options: InjectedScriptOptions): string {
 }
 
 /**
- * 页面加载完成后及深浅色切换时注入：
- * 1. 同步站点原生深浅色模式
- * 2. 拦截帖子正文图片点击，唤起原生大图预览与保存
+ * 页面加载完成后及深浅色/字体切换时注入：
+ * 1. 同步站点原生深浅色模式与基础样式
+ * 2. 拦截帖子正文图片点击，唤起原生大图预览与保存（不拦截带普通跳转链接的图片）
  */
 export function buildInjectedScript(options: InjectedScriptOptions): string {
-  const appearance = options.isDark ? 'dark' : 'light';
-
   return `
     (function() {
       try {
         var root = document.documentElement;
-        var appearance = ${JSON.stringify(appearance)};
-
-        try {
-          localStorage.setItem('dark_mode_theme', appearance);
-          localStorage.setItem('color_scheme_dark_mode_theme', appearance);
-          document.cookie = 'dark_mode_theme=' + appearance + ';path=/;max-age=15552000;samesite=lax';
-        } catch (e) {}
-        root.setAttribute('data-color-scheme-mode', appearance);
-        root.setAttribute('data-color-scheme-dark-mode-theme', appearance);
-        root.setAttribute('data-dark-mode-theme', appearance);
-        root.setAttribute('data-themes-color-mode', appearance);
-        if (typeof window.__colorSchemeApplyDarkMode === 'function') {
-          try {
-            window.__colorSchemeApplyDarkMode(appearance);
-          } catch (e) {}
-        }
-
-        root.classList.remove('lsb-apple-enabled');
-        root.removeAttribute('data-lsb-theme');
-        root.removeAttribute('data-lsb-appearance');
-        root.removeAttribute('data-lsb-glass');
-
-        var STYLE_ID = 'lsb-mobile-enhanced-style';
-        var existing = document.getElementById(STYLE_ID);
-        var cssText = ${JSON.stringify(MOBILE_SAFE_CSS)};
-        if (existing) {
-          if (existing.textContent !== cssText) {
-            existing.textContent = cssText;
-          }
-        } else if (cssText) {
-          var style = document.createElement('style');
-          style.id = STYLE_ID;
-          style.type = 'text/css';
-          style.appendChild(document.createTextNode(cssText));
-          (document.head || document.documentElement).appendChild(style);
+        if (root) {
+          ${buildAppearanceAndStyleSnippet(options, true)}
         }
 
         function postMsg(payload) {
@@ -166,14 +156,27 @@ export function buildInjectedScript(options: InjectedScriptOptions): string {
           }
         }
 
+        function isImageHref(href) {
+          if (!href) return true;
+          var trimmed = href.trim();
+          if (!trimmed || trimmed === '#' || /^javascript:/i.test(trimmed)) return true;
+          return /\\.(png|jpe?g|webp|gif|bmp|avif)(\\?|#|$)/i.test(trimmed);
+        }
+
+        function isPreviewableImg(img) {
+          if (!img || img.tagName !== 'IMG') return false;
+          if (img.closest('.top, .avatar, .user-avatar-big, .avatar-profile-link, .emoji, .smiley')) return false;
+          var link = img.closest('a[href]');
+          if (link && !isImageHref(link.getAttribute('href'))) return false;
+          var r = img.getBoundingClientRect();
+          return r.width >= 48 || r.height >= 48;
+        }
+
         if (!window.__lsbImagePreviewBound) {
           window.__lsbImagePreviewBound = true;
           document.addEventListener('click', function(e) {
             var target = e.target;
-            if (!target || target.tagName !== 'IMG') return;
-            if (target.closest('.top, .avatar, .user-avatar-big, .avatar-profile-link, .emoji, .smiley')) return;
-            var rect = target.getBoundingClientRect();
-            if (rect.width < 48 && rect.height < 48) return;
+            if (!isPreviewableImg(target)) return;
 
             var src = target.getAttribute('data-original') || target.getAttribute('data-src') || target.currentSrc || target.src;
             if (!src) return;
@@ -182,11 +185,7 @@ export function buildInjectedScript(options: InjectedScriptOptions): string {
             e.stopPropagation();
 
             var container = target.closest('.post-content, .markdown-body, .topic-content, article, main') || document.body;
-            var imgs = Array.prototype.slice.call(container.querySelectorAll('img')).filter(function(img) {
-              if (img.closest('.top, .avatar, .user-avatar-big, .avatar-profile-link, .emoji, .smiley')) return false;
-              var r = img.getBoundingClientRect();
-              return r.width >= 48 || r.height >= 48;
-            });
+            var imgs = Array.prototype.slice.call(container.querySelectorAll('img')).filter(isPreviewableImg);
 
             var urls = [];
             var activeIndex = 0;

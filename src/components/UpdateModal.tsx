@@ -20,7 +20,7 @@ import {
   type ReleaseInfo,
 } from '../services/updater';
 import type { AppPalette } from '../theme/colors';
-import { showToast } from './ToastHost';
+import { showToast, ToastHost } from './ToastHost';
 
 interface UpdateModalProps {
   visible: boolean;
@@ -282,7 +282,9 @@ export function UpdateModal({
                           浏览器下载
                         </Text>
                       </TouchableOpacity>
-                    ) : onIgnoreVersion ? (
+                    ) : null}
+
+                    {onIgnoreVersion ? (
                       <TouchableOpacity
                         style={[styles.secondaryBtn, { borderColor: palette.border }]}
                         onPress={() => {
@@ -363,6 +365,7 @@ export function UpdateModal({
             </>
           )}
         </View>
+        {visible ? <ToastHost palette={palette} /> : null}
       </View>
     </Modal>
   );
