@@ -6,7 +6,9 @@ import {
   FlatList,
   Modal,
   PanResponder,
+  Platform,
   Pressable,
+  Share,
   StyleSheet,
   Text,
   TouchableOpacity,
@@ -55,6 +57,7 @@ interface ZoomableSlideProps {
   backdropOpacity: Animated.Value;
   onZoomStateChange: (zoomed: boolean) => void;
   onClose: () => void;
+  onLongPress: () => void;
 }
 
 function ZoomableSlide({
@@ -67,6 +70,7 @@ function ZoomableSlide({
   backdropOpacity,
   onZoomStateChange,
   onClose,
+  onLongPress,
 }: ZoomableSlideProps) {
   const [loading, setLoading] = useState(false);
   const [hasError, setHasError] = useState(false);
@@ -321,7 +325,7 @@ function ZoomableSlide({
       style={{ width, height, justifyContent: 'center', alignItems: 'center', overflow: 'hidden' }}
       {...panResponder.panHandlers}
     >
-      <Pressable onPress={handleTap}>
+      <Pressable onPress={handleTap} onLongPress={onLongPress} delayLongPress={420}>
         <Animated.View
           style={{
             width,
@@ -438,6 +442,25 @@ export function ImageViewerModal({
     }
   }, [currentUrl]);
 
+  const handleShareUrl = useCallback(() => {
+    if (!currentUrl) return;
+    Share.share({
+      title: '分享图片',
+      message: Platform.OS === 'ios' ? '分享图片' : currentUrl,
+      url: currentUrl,
+    }).catch(() => {});
+  }, [currentUrl]);
+
+  const handleLongPressImage = useCallback(() => {
+    if (!currentUrl) return;
+    Alert.alert('图片操作', '选择要执行的操作', [
+      { text: '保存到相册', onPress: () => handleSave() },
+      { text: '复制图片链接', onPress: () => handleCopyUrl() },
+      { text: '分享图片链接', onPress: () => handleShareUrl() },
+      { text: '取消', style: 'cancel' },
+    ]);
+  }, [currentUrl, handleCopyUrl, handleShareUrl]);
+
   const handleSave = async () => {
     if (!currentUrl || saving) return;
     setSaving(true);
@@ -521,6 +544,7 @@ export function ImageViewerModal({
                 backdropOpacity={backdropOpacity}
                 onZoomStateChange={setZoomed}
                 onClose={onClose}
+                onLongPress={handleLongPressImage}
               />
             )}
           />
@@ -573,6 +597,11 @@ export function ImageViewerModal({
           <TouchableOpacity style={styles.actionBtn} onPress={handleCopyUrl}>
             <Ionicons name="copy-outline" size={18} color="#FFFFFF" />
             <Text style={styles.actionText}>复制</Text>
+          </TouchableOpacity>
+
+          <TouchableOpacity style={styles.actionBtn} onPress={handleShareUrl}>
+            <Ionicons name="share-social-outline" size={18} color="#FFFFFF" />
+            <Text style={styles.actionText}>分享</Text>
           </TouchableOpacity>
 
           <TouchableOpacity

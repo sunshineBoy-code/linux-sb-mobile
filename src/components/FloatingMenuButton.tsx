@@ -3,6 +3,7 @@ import {
   Animated,
   PanResponder,
   Platform,
+  Pressable,
   StyleSheet,
   useWindowDimensions,
   View,
@@ -23,11 +24,13 @@ const DOUBLE_TAP_WINDOW_MS = 230;
 interface FloatingMenuButtonProps {
   palette: AppPalette;
   hasUpdateBadge: boolean;
+  hidden?: boolean;
   side: FloatingBallSide;
   yRatio: number;
   onPositionChange: (side: FloatingBallSide, yRatio: number) => void;
   onPress: () => void;
   onDoublePress?: () => void;
+  onRestoreFromHidden?: () => void;
 }
 
 /**
@@ -39,11 +42,13 @@ interface FloatingMenuButtonProps {
 export function FloatingMenuButton({
   palette,
   hasUpdateBadge,
+  hidden = false,
   side,
   yRatio,
   onPositionChange,
   onPress,
   onDoublePress,
+  onRestoreFromHidden,
 }: FloatingMenuButtonProps) {
   const { width, height } = useWindowDimensions();
   const insets = useSafeAreaInsets();
@@ -242,6 +247,28 @@ export function FloatingMenuButton({
     })
   ).current;
 
+  if (hidden) {
+    return (
+      <Pressable
+        onPress={() => {
+          if (Platform.OS !== 'web') {
+            Haptics.selectionAsync().catch(() => {});
+          }
+          onRestoreFromHidden?.();
+        }}
+        hitSlop={{ top: 14, bottom: 14, left: 12, right: 12 }}
+        style={[
+          styles.hiddenHandle,
+          side === 'left' ? styles.hiddenHandleLeft : styles.hiddenHandleRight,
+          {
+            top: targetY,
+            backgroundColor: palette.accent,
+          },
+        ]}
+      />
+    );
+  }
+
   return (
     <Animated.View
       needsOffscreenAlphaCompositing
@@ -302,5 +329,22 @@ const styles = StyleSheet.create({
     width: 8,
     height: 8,
     borderRadius: 4,
+  },
+  hiddenHandle: {
+    position: 'absolute',
+    zIndex: 30,
+    width: 6,
+    height: 44,
+    opacity: 0.45,
+  },
+  hiddenHandleLeft: {
+    left: 0,
+    borderTopRightRadius: 6,
+    borderBottomRightRadius: 6,
+  },
+  hiddenHandleRight: {
+    right: 0,
+    borderTopLeftRadius: 6,
+    borderBottomLeftRadius: 6,
   },
 });

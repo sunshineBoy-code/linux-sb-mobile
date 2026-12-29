@@ -6,6 +6,7 @@ import {
   Pressable,
   ScrollView,
   StyleSheet,
+  Switch,
   Text,
   TextInput,
   TouchableOpacity,
@@ -14,8 +15,15 @@ import {
 import { Ionicons } from '@expo/vector-icons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { DEFAULT_BASE_URL, parseSiteUrl } from '../config/site';
-import type { FontScale, ThemeMode, UserPreferences } from '../storage/preferences';
+import type {
+  ExternalLinkMode,
+  FloatingBallDoubleTapAction,
+  FontScale,
+  ThemeMode,
+  UserPreferences,
+} from '../storage/preferences';
 import type { AppPalette } from '../theme/colors';
+import type { ReadingTab } from './ReadingListModal';
 import { showToast, ToastHost } from './ToastHost';
 
 interface SettingsModalProps {
@@ -26,6 +34,9 @@ interface SettingsModalProps {
   currentVersion: string;
   hasUpdate: boolean;
   canGoForward: boolean;
+  isBookmarked: boolean;
+  bookmarkCount: number;
+  historyCount: number;
   prefs: UserPreferences;
   onClose: () => void;
   onUpdatePrefs: (next: Partial<UserPreferences>) => void;
@@ -33,6 +44,10 @@ interface SettingsModalProps {
   onGoHome: () => void;
   onGoForward: () => void;
   onScrollToTop: () => void;
+  onToggleBookmark: () => void;
+  onOpenReadingList: (tab: ReadingTab) => void;
+  onOpenFindInPage: () => void;
+  onHideFloatingBall: () => void;
   onCopyLink: () => void;
   onShare: () => void;
   onOpenExternal: () => void;
@@ -53,6 +68,18 @@ const FONT_SCALE_OPTIONS: { value: FontScale; label: string }[] = [
   { value: 120, label: '超大' },
 ];
 
+const EXTERNAL_LINK_OPTIONS: { value: ExternalLinkMode; label: string }[] = [
+  { value: 'browser', label: '直接打开浏览器' },
+  { value: 'confirm', label: '弹窗确认网址' },
+];
+
+const DOUBLE_TAP_OPTIONS: { value: FloatingBallDoubleTapAction; label: string }[] = [
+  { value: 'scrollTop', label: '回顶部' },
+  { value: 'reload', label: '刷新' },
+  { value: 'goBack', label: '后退' },
+  { value: 'none', label: '关闭' },
+];
+
 export function SettingsModal({
   visible,
   palette,
@@ -61,6 +88,9 @@ export function SettingsModal({
   currentVersion,
   hasUpdate,
   canGoForward,
+  isBookmarked,
+  bookmarkCount,
+  historyCount,
   prefs,
   onClose,
   onUpdatePrefs,
@@ -68,6 +98,10 @@ export function SettingsModal({
   onGoHome,
   onGoForward,
   onScrollToTop,
+  onToggleBookmark,
+  onOpenReadingList,
+  onOpenFindInPage,
+  onHideFloatingBall,
   onCopyLink,
   onShare,
   onOpenExternal,
@@ -134,7 +168,7 @@ export function SettingsModal({
             showsVerticalScrollIndicator={false}
             keyboardShouldPersistTaps="handled"
           >
-            {/* 常用快捷操作（两排布局，触控面积更宽裕） */}
+            {/* 常用快捷操作（3×4 对称网格） */}
             <View style={styles.quickSection}>
               <View style={styles.quickRow}>
                 <TouchableOpacity
@@ -171,19 +205,6 @@ export function SettingsModal({
                 </TouchableOpacity>
 
                 <TouchableOpacity
-                  style={[styles.quickItem, { backgroundColor: palette.surfaceSecondary }]}
-                  onPress={() => {
-                    onClose();
-                    onShare();
-                  }}
-                >
-                  <Ionicons name="share-social-outline" size={20} color={palette.accent} />
-                  <Text style={[styles.quickLabel, { color: palette.text }]}>分享</Text>
-                </TouchableOpacity>
-              </View>
-
-              <View style={styles.quickRow}>
-                <TouchableOpacity
                   disabled={!canGoForward}
                   style={[
                     styles.quickItem,
@@ -204,7 +225,64 @@ export function SettingsModal({
                   />
                   <Text style={[styles.quickLabel, { color: palette.text }]}>前进</Text>
                 </TouchableOpacity>
+              </View>
 
+              <View style={styles.quickRow}>
+                <TouchableOpacity
+                  style={[styles.quickItem, { backgroundColor: palette.surfaceSecondary }]}
+                  onPress={() => {
+                    onToggleBookmark();
+                  }}
+                >
+                  <Ionicons
+                    name={isBookmarked ? 'bookmark' : 'bookmark-outline'}
+                    size={20}
+                    color={isBookmarked ? '#F59E0B' : palette.accent}
+                  />
+                  <Text style={[styles.quickLabel, { color: palette.text }]}>
+                    {isBookmarked ? '已收藏' : '收藏'}
+                  </Text>
+                </TouchableOpacity>
+
+                <TouchableOpacity
+                  style={[styles.quickItem, { backgroundColor: palette.surfaceSecondary }]}
+                  onPress={() => {
+                    onClose();
+                    onOpenReadingList('bookmarks');
+                  }}
+                >
+                  <Ionicons name="bookmarks-outline" size={20} color={palette.accent} />
+                  <Text style={[styles.quickLabel, { color: palette.text }]}>
+                    稍后{bookmarkCount > 0 ? `(${bookmarkCount})` : ''}
+                  </Text>
+                </TouchableOpacity>
+
+                <TouchableOpacity
+                  style={[styles.quickItem, { backgroundColor: palette.surfaceSecondary }]}
+                  onPress={() => {
+                    onClose();
+                    onOpenReadingList('history');
+                  }}
+                >
+                  <Ionicons name="time-outline" size={20} color={palette.accent} />
+                  <Text style={[styles.quickLabel, { color: palette.text }]}>
+                    历史{historyCount > 0 ? `(${historyCount})` : ''}
+                  </Text>
+                </TouchableOpacity>
+
+                <TouchableOpacity
+                  style={[styles.quickItem, { backgroundColor: palette.surfaceSecondary }]}
+                  onPress={() => {
+                    onClose();
+                    onOpenFindInPage();
+                  }}
+                >
+                  <Ionicons name="search-outline" size={20} color={palette.accent} />
+                  <Text style={[styles.quickLabel, { color: palette.text }]}>页内查找</Text>
+                </TouchableOpacity>
+              </View>
+
+              <View style={styles.quickRow}>
                 <TouchableOpacity
                   style={[styles.quickItem, { backgroundColor: palette.surfaceSecondary }]}
                   onPress={() => {
@@ -214,6 +292,17 @@ export function SettingsModal({
                 >
                   <Ionicons name="link-outline" size={20} color={palette.accent} />
                   <Text style={[styles.quickLabel, { color: palette.text }]}>复制链接</Text>
+                </TouchableOpacity>
+
+                <TouchableOpacity
+                  style={[styles.quickItem, { backgroundColor: palette.surfaceSecondary }]}
+                  onPress={() => {
+                    onClose();
+                    onShare();
+                  }}
+                >
+                  <Ionicons name="share-social-outline" size={20} color={palette.accent} />
+                  <Text style={[styles.quickLabel, { color: palette.text }]}>分享</Text>
                 </TouchableOpacity>
 
                 <TouchableOpacity
@@ -240,7 +329,7 @@ export function SettingsModal({
               </View>
             </View>
 
-            {/* 软件内更新入口（置顶展示，打开悬浮球即可一键检查更新） */}
+            {/* 软件内更新入口 */}
             <TouchableOpacity
               style={[
                 styles.updateCard,
@@ -348,6 +437,124 @@ export function SettingsModal({
               })}
             </View>
 
+            {/* 双击悬浮球动作 */}
+            <Text style={[styles.sectionTitle, { color: palette.textMuted }]}>
+              双击悬浮球动作
+            </Text>
+            <View
+              style={[
+                styles.segmentRow,
+                { backgroundColor: palette.surfaceSecondary },
+              ]}
+            >
+              {DOUBLE_TAP_OPTIONS.map((opt) => {
+                const active = prefs.floatingBallDoubleTapAction === opt.value;
+                return (
+                  <TouchableOpacity
+                    key={opt.value}
+                    onPress={() =>
+                      onUpdatePrefs({ floatingBallDoubleTapAction: opt.value })
+                    }
+                    style={[
+                      styles.segmentItem,
+                      active && { backgroundColor: palette.accent },
+                    ]}
+                  >
+                    <Text
+                      style={[
+                        styles.segmentText,
+                        { color: active ? '#FFFFFF' : palette.text },
+                      ]}
+                    >
+                      {opt.label}
+                    </Text>
+                  </TouchableOpacity>
+                );
+              })}
+            </View>
+
+            {/* 外链点击行为 */}
+            <Text style={[styles.sectionTitle, { color: palette.textMuted }]}>
+              站外链接打开方式
+            </Text>
+            <View
+              style={[
+                styles.segmentRow,
+                { backgroundColor: palette.surfaceSecondary },
+              ]}
+            >
+              {EXTERNAL_LINK_OPTIONS.map((opt) => {
+                const active = prefs.externalLinkMode === opt.value;
+                return (
+                  <TouchableOpacity
+                    key={opt.value}
+                    onPress={() => onUpdatePrefs({ externalLinkMode: opt.value })}
+                    style={[
+                      styles.segmentItem,
+                      active && { backgroundColor: palette.accent },
+                    ]}
+                  >
+                    <Text
+                      style={[
+                        styles.segmentText,
+                        { color: active ? '#FFFFFF' : palette.text },
+                      ]}
+                    >
+                      {opt.label}
+                    </Text>
+                  </TouchableOpacity>
+                );
+              })}
+            </View>
+
+            {/* 阅读辅助与悬浮球隐藏 */}
+            <View
+              style={[
+                styles.switchCard,
+                {
+                  backgroundColor: palette.surfaceSecondary,
+                  borderColor: palette.border,
+                },
+              ]}
+            >
+              <View style={styles.switchRow}>
+                <View style={styles.rowText}>
+                  <Text style={[styles.rowTitle, { color: palette.text }]}>
+                    保持屏幕常亮
+                  </Text>
+                  <Text style={[styles.rowDesc, { color: palette.textMuted }]}>
+                    阅读长教程或对照敲代码时不自动息屏
+                  </Text>
+                </View>
+                <Switch
+                  value={prefs.keepAwake}
+                  onValueChange={(val) => onUpdatePrefs({ keepAwake: val })}
+                  trackColor={{ false: palette.border, true: palette.accent }}
+                  thumbColor="#FFFFFF"
+                />
+              </View>
+
+              <View style={[styles.divider, { backgroundColor: palette.border }]} />
+
+              <TouchableOpacity
+                style={styles.switchRow}
+                onPress={() => {
+                  onClose();
+                  onHideFloatingBall();
+                }}
+              >
+                <View style={styles.rowText}>
+                  <Text style={[styles.rowTitle, { color: palette.text }]}>
+                    临时隐藏悬浮球
+                  </Text>
+                  <Text style={[styles.rowDesc, { color: palette.textMuted }]}>
+                    收起为屏幕边缘细条，轻点细条或重启即可恢复
+                  </Text>
+                </View>
+                <Ionicons name="eye-off-outline" size={19} color={palette.textMuted} />
+              </TouchableOpacity>
+            </View>
+
             {/* 站点地址 */}
             <Text style={[styles.sectionTitle, { color: palette.textMuted }]}>
               站点地址（支持镜像域名）
@@ -416,7 +623,7 @@ const styles = StyleSheet.create({
     borderTopRightRadius: 20,
     paddingHorizontal: 16,
     paddingTop: 10,
-    maxHeight: '86%',
+    maxHeight: '88%',
   },
   handle: {
     width: 36,
@@ -458,7 +665,7 @@ const styles = StyleSheet.create({
     flex: 1,
     alignItems: 'center',
     justifyContent: 'center',
-    paddingVertical: 10,
+    paddingVertical: 9.5,
     borderRadius: 12,
     gap: 4,
   },
@@ -495,6 +702,22 @@ const styles = StyleSheet.create({
     paddingHorizontal: 14,
     paddingVertical: 11,
     marginBottom: 14,
+  },
+  switchCard: {
+    borderRadius: 12,
+    paddingHorizontal: 14,
+    paddingVertical: 6,
+    marginBottom: 14,
+    borderWidth: StyleSheet.hairlineWidth,
+  },
+  switchRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingVertical: 8,
+  },
+  divider: {
+    height: StyleSheet.hairlineWidth,
   },
   rowText: {
     flex: 1,
