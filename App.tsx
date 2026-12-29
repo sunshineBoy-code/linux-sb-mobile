@@ -11,6 +11,7 @@ import {
 import * as Clipboard from 'expo-clipboard';
 import { Image } from 'expo-image';
 import * as Linking from 'expo-linking';
+import { NavigationBar } from 'expo-navigation-bar';
 import { StatusBar } from 'expo-status-bar';
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
 import { WebView } from 'react-native-webview';
@@ -30,7 +31,7 @@ import {
   buildInjectedScript,
   SCROLL_TO_TOP_SCRIPT,
 } from './src/config/injectedScripts';
-import { isInternalUrl } from './src/config/site';
+import { isDownloadableAttachmentUrl, isInternalUrl } from './src/config/site';
 import {
   checkForUpdates,
   cleanupOldCachedApks,
@@ -60,6 +61,10 @@ function resolveDeepLinkUrl(rawUrl: string, baseUrl: string): string | null {
   const userMatch = rawUrl.match(/\/user\/(\d+)([?#].*)?$/i);
   if (userMatch) {
     return `${origin}/user/${userMatch[1]}${userMatch[2] || ''}`;
+  }
+  const nodeOrTagMatch = rawUrl.match(/\/(node|tag)\/([^/?#]+)([?#].*)?$/i);
+  if (nodeOrTagMatch) {
+    return `${origin}/${nodeOrTagMatch[1].toLowerCase()}/${nodeOrTagMatch[2]}${nodeOrTagMatch[3] || ''}`;
   }
   return null;
 }
@@ -266,6 +271,10 @@ function MainScreen() {
       }
 
       const isMainFrame = request.isTopFrame !== false;
+      if (isMainFrame && isDownloadableAttachmentUrl(url)) {
+        Linking.openURL(url).catch(() => {});
+        return false;
+      }
       if (isMainFrame && !isInternalUrl(url, prefs.baseUrl)) {
         Linking.openURL(url).catch(() => {});
         return false;
@@ -276,29 +285,43 @@ function MainScreen() {
     [prefs.baseUrl]
   );
 
-  const handleMessage = useCallback((event: WebViewMessageEvent) => {
-    try {
-      const data = JSON.parse(event.nativeEvent.data) as {
-        type?: string;
-        urls?: string[];
-        index?: number;
-      };
+  const handleMessage = useCallback(
+    (event: WebViewMessageEvent) => {
+      try {
+        const data = JSON.parse(event.nativeEvent.data) as {
+          type?: string;
+          urls?: string[];
+          index?: number;
+          theme?: 'dark' | 'light';
+        };
 
-      if (
-        data.type === 'IMAGE_PREVIEW' &&
-        Array.isArray(data.urls) &&
-        data.urls.length > 0
-      ) {
-        setImagePreview({
-          visible: true,
-          urls: data.urls,
-          index: typeof data.index === 'number' ? data.index : 0,
-        });
+        if (
+          data.type === 'IMAGE_PREVIEW' &&
+          Array.isArray(data.urls) &&
+          data.urls.length > 0
+        ) {
+          setImagePreview({
+            visible: true,
+            urls: data.urls,
+            index: typeof data.index === 'number' ? data.index : 0,
+          });
+          return;
+        }
+
+        if (
+          data.type === 'SITE_THEME_CHANGE' &&
+          (data.theme === 'dark' || data.theme === 'light')
+        ) {
+          const nextIsDark = data.theme === 'dark';
+          prevInjectedKeyRef.current = `${nextIsDark}:${cssFontScale ?? 100}`;
+          handleUpdatePrefs({ themeMode: data.theme });
+        }
+      } catch {
+        // 忽略非 JSON 消息
       }
-    } catch {
-      // 忽略非 JSON 消息
-    }
-  }, []);
+    },
+    [cssFontScale, handleUpdatePrefs]
+  );
 
   const handleReload = useCallback(() => {
     setErrorMessage(null);
@@ -394,6 +417,7 @@ function MainScreen() {
       edges={['top', 'bottom']}
     >
       <StatusBar style={isDark ? 'light' : 'dark'} />
+      <NavigationBar style={isDark ? 'light' : 'dark'} />
 
       {/* 沉浸全屏 WebView */}
       <View style={[styles.webContainer, { backgroundColor: palette.background }]}>

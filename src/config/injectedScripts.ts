@@ -84,6 +84,8 @@ function buildAppearanceAndStyleSnippet(
           var appearance = ${JSON.stringify(appearance)};
           var cssText = ${JSON.stringify(cssText)};
 
+          window.__lsbApplyingTheme = true;
+          window.__lsbLastTheme = appearance;
           try {
             localStorage.setItem('dark_mode_theme', appearance);
             localStorage.setItem('color_scheme_dark_mode_theme', appearance);
@@ -93,6 +95,9 @@ function buildAppearanceAndStyleSnippet(
           root.setAttribute('data-color-scheme-dark-mode-theme', appearance);
           root.setAttribute('data-dark-mode-theme', appearance);
           root.setAttribute('data-themes-color-mode', appearance);${siteHook}
+          setTimeout(function() {
+            window.__lsbApplyingTheme = false;
+          }, 0);
 
           var STYLE_ID = 'lsb-mobile-enhanced-style';
           var existing = document.getElementById(STYLE_ID);
@@ -154,6 +159,68 @@ export function buildInjectedScript(options: InjectedScriptOptions): string {
           if (window.ReactNativeWebView && typeof window.ReactNativeWebView.postMessage === 'function') {
             window.ReactNativeWebView.postMessage(JSON.stringify(payload));
           }
+        }
+
+        function detectRootTheme() {
+          var el = document.documentElement;
+          if (!el) return null;
+          var attrs = [
+            'data-dark-mode-theme',
+            'data-color-scheme-mode',
+            'data-color-scheme-dark-mode-theme',
+            'data-themes-color-mode'
+          ];
+          for (var i = 0; i < attrs.length; i++) {
+            var val = (el.getAttribute(attrs[i]) || '').toLowerCase().trim();
+            if (val === 'dark' || val === 'light') {
+              return val;
+            }
+          }
+          if (el.classList && el.classList.contains('dark')) return 'dark';
+          return null;
+        }
+
+        if (!window.__lsbThemeObserverBound && typeof MutationObserver === 'function' && document.documentElement) {
+          window.__lsbThemeObserverBound = true;
+          var themeObserver = new MutationObserver(function(mutations) {
+            if (window.__lsbApplyingTheme) return;
+            var detected = null;
+            for (var i = mutations.length - 1; i >= 0; i--) {
+              var m = mutations[i];
+              if (m.type === 'attributes' && m.attributeName && m.attributeName !== 'class') {
+                var attrVal = (document.documentElement.getAttribute(m.attributeName) || '').toLowerCase().trim();
+                if (attrVal === 'dark' || attrVal === 'light') {
+                  detected = attrVal;
+                  break;
+                }
+              }
+            }
+            if (!detected) {
+              detected = detectRootTheme();
+            }
+            if (detected && detected !== window.__lsbLastTheme) {
+              window.__lsbLastTheme = detected;
+              try {
+                localStorage.setItem('dark_mode_theme', detected);
+                localStorage.setItem('color_scheme_dark_mode_theme', detected);
+                document.cookie = 'dark_mode_theme=' + detected + ';path=/;max-age=15552000;samesite=lax';
+              } catch (e) {}
+              postMsg({
+                type: 'SITE_THEME_CHANGE',
+                theme: detected
+              });
+            }
+          });
+          themeObserver.observe(document.documentElement, {
+            attributes: true,
+            attributeFilter: [
+              'data-color-scheme-mode',
+              'data-color-scheme-dark-mode-theme',
+              'data-dark-mode-theme',
+              'data-themes-color-mode',
+              'class'
+            ]
+          });
         }
 
         function isImageHref(href) {

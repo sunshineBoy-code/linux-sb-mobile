@@ -3,7 +3,7 @@
     "name": "烧饼社区",
     "slug": "linux-sb-mobile",
     "scheme": "linuxsb",
-    "version": "0.0.6",
+    "version": "0.0.7",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
     "userInterfaceStyle": "automatic",
@@ -16,6 +16,8 @@
     },
     "android": {
       "package": "com.linuxsb.mobile",
+      "versionCode": 7,
+      "softwareKeyboardLayoutMode": "resize",
       "permissions": [
         "android.permission.REQUEST_INSTALL_PACKAGES"
       ],
@@ -39,6 +41,16 @@
               "scheme": "https",
               "host": "linux.sb",
               "pathPrefix": "/user/"
+            },
+            {
+              "scheme": "https",
+              "host": "linux.sb",
+              "pathPrefix": "/node/"
+            },
+            {
+              "scheme": "https",
+              "host": "linux.sb",
+              "pathPrefix": "/tag/"
             }
           ],
           "category": [
@@ -60,7 +72,19 @@
           "isAccessMediaLocationEnabled": false
         }
       ],
-      "expo-image"
+      "expo-image",
+      [
+        "expo-splash-screen",
+        {
+          "backgroundColor": "#F7F4EF",
+          "image": "./assets/splash-icon.png",
+          "imageWidth": 180,
+          "dark": {
+            "backgroundColor": "#0F121A",
+            "image": "./assets/splash-icon.png"
+          }
+        }
+      ]
     ]
   }
 }

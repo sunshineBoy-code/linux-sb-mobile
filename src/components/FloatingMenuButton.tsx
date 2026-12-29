@@ -183,6 +183,7 @@ export function FloatingMenuButton({
 
   return (
     <Animated.View
+      needsOffscreenAlphaCompositing
       style={[
         styles.wrapper,
         {
@@ -196,9 +197,7 @@ export function FloatingMenuButton({
         style={[
           styles.circle,
           {
-            backgroundColor: palette.isDark
-              ? 'rgba(28, 28, 30, 0.80)'
-              : 'rgba(255, 255, 255, 0.86)',
+            backgroundColor: palette.surface,
             borderColor: palette.border,
           },
         ]}
@@ -230,7 +229,7 @@ const styles = StyleSheet.create({
     shadowOpacity: 0.14,
     shadowRadius: 8,
     shadowOffset: { width: 0, height: 3 },
-    elevation: 5,
+    elevation: 4,
   },
   badgeDot: {
     position: 'absolute',

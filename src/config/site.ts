@@ -19,6 +19,18 @@ export const INTERNAL_HOST_PATTERNS: RegExp[] = [
 
 const GITHUB_OAUTH_PATH_PATTERN = /^\/(login|sessions?|oauth)\b/i;
 
+const DOWNLOADABLE_EXT_PATTERN =
+  /\.(zip|rar|7z|tar|gz|tgz|bz2|xz|pdf|apk|ipa|dmg|exe|msi|deb|rpm|doc|docx|xls|xlsx|ppt|pptx|csv|epub)$/i;
+
+export function isDownloadableAttachmentUrl(url: string): boolean {
+  try {
+    const parsed = new URL(url);
+    return DOWNLOADABLE_EXT_PATTERN.test(parsed.pathname);
+  } catch {
+    return false;
+  }
+}
+
 export function extractHostname(url: string): string | null {
   try {
     return new URL(url).hostname.toLowerCase();

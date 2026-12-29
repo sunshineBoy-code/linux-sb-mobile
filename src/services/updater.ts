@@ -27,6 +27,22 @@ export interface UpdateCheckResult {
  */
 export const LOCAL_CHANGELOG: ReleaseInfo[] = [
   {
+    version: '0.0.7',
+    tagName: 'v0.0.7',
+    title: 'v0.0.7 — 修复悬浮球白底与黑夜模式跳转回退，完善启动屏、导航栏融色与附件下载',
+    changelog: [
+      '- 修复网页内切换黑夜模式后点进帖子又变回日间模式的问题（新增网页 ↔ App 深浅色双向实时同步）',
+      '- 修复 Android 悬浮球静止淡化时中间出现白色八边形及 Toast 阴影透底问题',
+      '- 新增冷启动浅/深色自适应启动屏，消除深色模式冷启动闪白屏',
+      '- 适配 Android 底部系统导航栏图标深浅色融色与发帖软键盘 resize 自适应布局',
+      '- 新增站内常见附件下载链接自动转交系统浏览器下载，并扩展 /node/ 与 /tag/ Deep Link 路由',
+      '- 显式递增 Android versionCode，规范后续覆盖升级体验',
+    ].join('\n'),
+    publishedAt: '2026-12-29',
+    htmlUrl: `https://github.com/${GITHUB_REPO}/releases`,
+    downloadUrl: `https://github.com/${GITHUB_REPO}/releases`,
+  },
+  {
     version: '0.0.6',
     tagName: 'v0.0.6',
     title: 'v0.0.6 — 交互体验全面打磨、字体缩放、复制链接与多项细节修复',
@@ -120,7 +136,7 @@ export const LOCAL_CHANGELOG: ReleaseInfo[] = [
 ];
 
 export function getCurrentVersion(): string {
-  return Constants.expoConfig?.version || '0.0.6';
+  return Constants.expoConfig?.version || '0.0.7';
 }
 
 /**

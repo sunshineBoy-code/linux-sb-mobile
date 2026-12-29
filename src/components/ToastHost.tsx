@@ -75,13 +75,12 @@ export function ToastHost({ palette }: ToastHostProps) {
       ]}
     >
       <Animated.View
+        needsOffscreenAlphaCompositing
         style={[
           styles.pill,
           {
             opacity,
-            backgroundColor: palette.isDark
-              ? 'rgba(44, 44, 46, 0.94)'
-              : 'rgba(28, 28, 30, 0.88)',
+            backgroundColor: palette.isDark ? '#2C2C2E' : '#1C1C1E',
           },
         ]}
       >
