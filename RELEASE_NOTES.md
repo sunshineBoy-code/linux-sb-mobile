@@ -1,7 +1,7 @@
 ## 烧饼社区移动端 v0.0.8 更新日志
 
 ### 安装包瘦身与构建提速
-- **大幅精简 APK 体积**：接入 `expo-build-properties` 仅打包手机常用架构（`arm64-v8a` / `armeabi-v7a`），移除模拟器 `x86` / `x86_64` 架构。
+- **APK 体积优化与全端兼容**：接入 `expo-build-properties` 移除老旧 32 位 `x86` 架构，保留 `arm64-v8a` / `armeabi-v7a` / `x86_64`，兼顾手机真机与主流电脑模拟器。
 - **CI 构建提速**：GitHub Actions 新增 Gradle 依赖缓存。
 
 ### 大图浏览手势升级
