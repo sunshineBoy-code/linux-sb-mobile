@@ -4,6 +4,15 @@ import { Directory, File, Paths, type DownloadTask } from 'expo-file-system';
 import * as IntentLauncher from 'expo-intent-launcher';
 
 export const GITHUB_REPO = 'sunshineBoy-code/linux-sb-mobile';
+export const GITHUB_RELEASES_PAGE_URL = `https://github.com/${GITHUB_REPO}/releases`;
+const GITHUB_MIRROR_PREFIX = 'https://gh-proxy.com/';
+
+export function buildMirrorDownloadUrl(url: string): string {
+  if (!url || !/^https:\/\/github\.com\//i.test(url)) {
+    return url;
+  }
+  return `${GITHUB_MIRROR_PREFIX}${url}`;
+}
 
 export interface ReleaseInfo {
   version: string;
@@ -26,6 +35,22 @@ export interface UpdateCheckResult {
  * 本地内置更新日志（离线或尚未发布远程 Release 时兜底展示）
  */
 export const LOCAL_CHANGELOG: ReleaseInfo[] = [
+  {
+    version: '0.0.8',
+    tagName: 'v0.0.8',
+    title: 'v0.0.8 — APK 体积大幅瘦身、大图真·双指缩放、国内更新加速兜底与悬浮球进阶手势',
+    changelog: [
+      '- 开启 Android Release R8 代码混淆压缩与资源裁剪，并移除 x86/x86_64 模拟器架构，大幅精简 APK 安装包体积',
+      '- 升级大图预览手势：Android/iOS 均支持双指自由捏合缩放（最高 3.5x）、放大后全向平移与未放大时下滑渐隐关闭',
+      '- 优化国内网络更新体验：识别 GitHub API 匿名限流（HTTP 403/429）并提供 Releases 直达入口，APK 直连失败时支持一键切换加速线路重试',
+      '- 悬浮球静止时自动半缩进屏幕边缘进一步减少遮挡，新增「双击悬浮球快速回顶部」快捷手势',
+      '- 设置面板快捷栏新增「前进」按钮（与刷新/回首页等组成对称 4×2 布局）',
+      '- GitHub Actions 新增 Gradle 缓存配置加速后续构建',
+    ].join('\n'),
+    publishedAt: '2026-12-29',
+    htmlUrl: `https://github.com/${GITHUB_REPO}/releases`,
+    downloadUrl: `https://github.com/${GITHUB_REPO}/releases`,
+  },
   {
     version: '0.0.7',
     tagName: 'v0.0.7',
@@ -136,7 +161,7 @@ export const LOCAL_CHANGELOG: ReleaseInfo[] = [
 ];
 
 export function getCurrentVersion(): string {
-  return Constants.expoConfig?.version || '0.0.7';
+  return Constants.expoConfig?.version || '0.0.8';
 }
 
 /**
@@ -266,6 +291,19 @@ export async function checkForUpdates(): Promise<UpdateCheckResult> {
       };
     }
 
+    if (res.status === 403 || res.status === 429) {
+      const remaining = res.headers.get('x-ratelimit-remaining');
+      const isRateLimit = res.status === 429 || remaining === '0';
+      return {
+        hasUpdate: false,
+        currentVersion,
+        latestRelease: null,
+        error: isRateLimit
+          ? 'GitHub API 触发匿名频率限制，可点击下方直接访问 Releases 页面查看。'
+          : `检查更新失败（HTTP ${res.status}）`,
+      };
+    }
+
     if (!res.ok) {
       return {
         hasUpdate: false,
@@ -315,10 +353,15 @@ let installerInFlight = false;
 export function startInAppApkUpdate(
   downloadUrl: string,
   version: string,
-  onProgress?: (info: ApkDownloadProgress) => void
+  onProgress?: (info: ApkDownloadProgress) => void,
+  options?: { useMirror?: boolean }
 ): ApkDownloadHandle {
   let task: DownloadTask | null = null;
   let cancelled = false;
+
+  const actualUrl = options?.useMirror
+    ? buildMirrorDownloadUrl(downloadUrl)
+    : downloadUrl;
 
   const promise = (async () => {
     if (Platform.OS !== 'android') {
@@ -347,7 +390,7 @@ export function startInAppApkUpdate(
     let readyFile = targetFile;
     if (!targetFile.exists || targetFile.size <= 0) {
       cleanupPartFile();
-      task = File.createDownloadTask(downloadUrl, partFile, {
+      task = File.createDownloadTask(actualUrl, partFile, {
         onProgress: ({ bytesWritten, totalBytes }) => {
           if (cancelled) return;
           const progress =

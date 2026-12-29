@@ -2,10 +2,11 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   ActivityIndicator,
   Alert,
+  Animated,
   FlatList,
   Modal,
+  PanResponder,
   Pressable,
-  ScrollView,
   StyleSheet,
   Text,
   TouchableOpacity,
@@ -32,12 +33,339 @@ interface ImageViewerModalProps {
   onClose: () => void;
 }
 
+const MIN_SCALE = 1;
+const MAX_SCALE = 3.5;
+const DOUBLE_TAP_SCALE = 2.2;
+
 function guessExtension(url: string): string {
   const clean = url.split('?')[0].split('#')[0].toLowerCase();
   if (clean.endsWith('.png')) return 'png';
   if (clean.endsWith('.webp')) return 'webp';
   if (clean.endsWith('.gif')) return 'gif';
   return 'jpg';
+}
+
+interface ZoomableSlideProps {
+  uri: string;
+  headers?: Record<string, string>;
+  width: number;
+  height: number;
+  isActive: boolean;
+  zoomToggleToken: number;
+  backdropOpacity: Animated.Value;
+  onZoomStateChange: (zoomed: boolean) => void;
+  onClose: () => void;
+}
+
+function ZoomableSlide({
+  uri,
+  headers,
+  width,
+  height,
+  isActive,
+  zoomToggleToken,
+  backdropOpacity,
+  onZoomStateChange,
+  onClose,
+}: ZoomableSlideProps) {
+  const [loading, setLoading] = useState(false);
+  const [hasError, setHasError] = useState(false);
+
+  const scaleAnim = useRef(new Animated.Value(1)).current;
+  const txAnim = useRef(new Animated.Value(0)).current;
+  const tyAnim = useRef(new Animated.Value(0)).current;
+
+  const scaleRef = useRef(1);
+  const txRef = useRef(0);
+  const tyRef = useRef(0);
+  const panStartRef = useRef({ tx: 0, ty: 0 });
+
+  const isPinchingRef = useRef(false);
+  const pinchStartDistRef = useRef(0);
+  const pinchStartScaleRef = useRef(1);
+  const isDismissDragRef = useRef(false);
+
+  const lastTapRef = useRef(0);
+  const singleTapTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const prevToggleTokenRef = useRef(zoomToggleToken);
+
+  const dimsRef = useRef({ width, height });
+  dimsRef.current = { width, height };
+
+  const onZoomStateChangeRef = useRef(onZoomStateChange);
+  onZoomStateChangeRef.current = onZoomStateChange;
+  const onCloseRef = useRef(onClose);
+  onCloseRef.current = onClose;
+
+  const clampOffset = useCallback((tx: number, ty: number, s: number) => {
+    const maxX = Math.max(0, (dimsRef.current.width * (s - 1)) / 2);
+    const maxY = Math.max(0, (dimsRef.current.height * (s - 1)) / 2);
+    return {
+      tx: Math.max(-maxX, Math.min(maxX, tx)),
+      ty: Math.max(-maxY, Math.min(maxY, ty)),
+    };
+  }, []);
+
+  const animateTo = useCallback(
+    (nextScale: number, nextTx: number, nextTy: number) => {
+      scaleRef.current = nextScale;
+      txRef.current = nextTx;
+      tyRef.current = nextTy;
+      onZoomStateChangeRef.current(nextScale > 1.05);
+      Animated.parallel([
+        Animated.spring(scaleAnim, {
+          toValue: nextScale,
+          useNativeDriver: true,
+          friction: 7,
+          tension: 75,
+        }),
+        Animated.spring(txAnim, {
+          toValue: nextTx,
+          useNativeDriver: true,
+          friction: 7,
+          tension: 75,
+        }),
+        Animated.spring(tyAnim, {
+          toValue: nextTy,
+          useNativeDriver: true,
+          friction: 7,
+          tension: 75,
+        }),
+        Animated.timing(backdropOpacity, {
+          toValue: 1,
+          duration: 160,
+          useNativeDriver: true,
+        }),
+      ]).start();
+    },
+    [backdropOpacity, scaleAnim, txAnim, tyAnim]
+  );
+
+  // 切换页面后自动重置非当前页的缩放状态
+  useEffect(() => {
+    if (!isActive && scaleRef.current !== 1) {
+      scaleRef.current = 1;
+      txRef.current = 0;
+      tyRef.current = 0;
+      scaleAnim.setValue(1);
+      txAnim.setValue(0);
+      tyAnim.setValue(0);
+    }
+  }, [isActive, scaleAnim, txAnim, tyAnim]);
+
+  // 响应底部「放大 / 还原」按钮
+  useEffect(() => {
+    if (prevToggleTokenRef.current === zoomToggleToken) return;
+    prevToggleTokenRef.current = zoomToggleToken;
+    if (!isActive) return;
+    if (scaleRef.current > 1.05) {
+      animateTo(1, 0, 0);
+    } else {
+      animateTo(DOUBLE_TAP_SCALE, 0, 0);
+    }
+  }, [animateTo, isActive, zoomToggleToken]);
+
+  useEffect(() => {
+    return () => {
+      if (singleTapTimerRef.current) {
+        clearTimeout(singleTapTimerRef.current);
+      }
+    };
+  }, []);
+
+  const handleTap = useCallback(() => {
+    const now = Date.now();
+    if (now - lastTapRef.current < 260) {
+      if (singleTapTimerRef.current) {
+        clearTimeout(singleTapTimerRef.current);
+        singleTapTimerRef.current = null;
+      }
+      lastTapRef.current = 0;
+      if (scaleRef.current > 1.05) {
+        animateTo(1, 0, 0);
+      } else {
+        animateTo(DOUBLE_TAP_SCALE, 0, 0);
+      }
+    } else {
+      lastTapRef.current = now;
+      if (singleTapTimerRef.current) {
+        clearTimeout(singleTapTimerRef.current);
+      }
+      singleTapTimerRef.current = setTimeout(() => {
+        singleTapTimerRef.current = null;
+        if (scaleRef.current <= 1.05) {
+          onCloseRef.current();
+        }
+      }, 260);
+    }
+  }, [animateTo]);
+
+  const panResponder = useRef(
+    PanResponder.create({
+      onStartShouldSetPanResponder: (evt) => evt.nativeEvent.touches.length >= 2,
+      onMoveShouldSetPanResponder: (evt, gesture) => {
+        if (evt.nativeEvent.touches.length >= 2) {
+          return true;
+        }
+        if (scaleRef.current > 1.05) {
+          return Math.hypot(gesture.dx, gesture.dy) > 4;
+        }
+        // 未放大时仅接管明显的垂直下滑手势（用于下滑关闭），水平滑动交由 FlatList 翻页
+        return gesture.dy > 10 && Math.abs(gesture.dy) > Math.abs(gesture.dx) * 1.3;
+      },
+      onPanResponderTerminationRequest: () =>
+        !isPinchingRef.current && scaleRef.current <= 1.05 && !isDismissDragRef.current,
+      onPanResponderGrant: (evt) => {
+        const touches = evt.nativeEvent.touches;
+        panStartRef.current = { tx: txRef.current, ty: tyRef.current };
+        if (touches.length >= 2) {
+          isPinchingRef.current = true;
+          isDismissDragRef.current = false;
+          pinchStartDistRef.current = Math.hypot(
+            touches[0].pageX - touches[1].pageX,
+            touches[0].pageY - touches[1].pageY
+          );
+          pinchStartScaleRef.current = scaleRef.current;
+          onZoomStateChangeRef.current(true);
+        } else {
+          isPinchingRef.current = false;
+          isDismissDragRef.current = scaleRef.current <= 1.05;
+        }
+      },
+      onPanResponderMove: (evt, gesture) => {
+        const touches = evt.nativeEvent.touches;
+        if (touches.length >= 2) {
+          const dist = Math.hypot(
+            touches[0].pageX - touches[1].pageX,
+            touches[0].pageY - touches[1].pageY
+          );
+          if (!isPinchingRef.current || pinchStartDistRef.current <= 0) {
+            isPinchingRef.current = true;
+            isDismissDragRef.current = false;
+            pinchStartDistRef.current = dist;
+            pinchStartScaleRef.current = scaleRef.current;
+          }
+          const rawScale =
+            pinchStartScaleRef.current * (dist / Math.max(1, pinchStartDistRef.current));
+          const nextScale = Math.max(0.85, Math.min(MAX_SCALE + 0.5, rawScale));
+          scaleRef.current = nextScale;
+          scaleAnim.setValue(nextScale);
+          onZoomStateChangeRef.current(nextScale > 1.05);
+          return;
+        }
+
+        if (isPinchingRef.current) {
+          return;
+        }
+
+        if (scaleRef.current > 1.05) {
+          const clamped = clampOffset(
+            panStartRef.current.tx + gesture.dx,
+            panStartRef.current.ty + gesture.dy,
+            scaleRef.current
+          );
+          txRef.current = clamped.tx;
+          tyRef.current = clamped.ty;
+          txAnim.setValue(clamped.tx);
+          tyAnim.setValue(clamped.ty);
+        } else if (isDismissDragRef.current) {
+          const dragY = Math.max(0, gesture.dy);
+          tyRef.current = dragY;
+          tyAnim.setValue(dragY);
+          const nextOpacity = Math.max(0.25, 1 - dragY / 320);
+          backdropOpacity.setValue(nextOpacity);
+        }
+      },
+      onPanResponderRelease: (_, gesture) => {
+        if (isDismissDragRef.current && scaleRef.current <= 1.05) {
+          isDismissDragRef.current = false;
+          if (gesture.dy > 100 || gesture.vy > 0.7) {
+            onCloseRef.current();
+            return;
+          }
+          animateTo(1, 0, 0);
+          return;
+        }
+
+        isPinchingRef.current = false;
+        isDismissDragRef.current = false;
+
+        const targetScale =
+          scaleRef.current < 1.08
+            ? MIN_SCALE
+            : Math.min(MAX_SCALE, scaleRef.current);
+
+        if (targetScale === MIN_SCALE) {
+          animateTo(MIN_SCALE, 0, 0);
+        } else {
+          const clamped = clampOffset(txRef.current, tyRef.current, targetScale);
+          animateTo(targetScale, clamped.tx, clamped.ty);
+        }
+      },
+      onPanResponderTerminate: () => {
+        isPinchingRef.current = false;
+        isDismissDragRef.current = false;
+        const targetScale = scaleRef.current < 1.08 ? MIN_SCALE : Math.min(MAX_SCALE, scaleRef.current);
+        if (targetScale === MIN_SCALE) {
+          animateTo(MIN_SCALE, 0, 0);
+        } else {
+          const clamped = clampOffset(txRef.current, tyRef.current, targetScale);
+          animateTo(targetScale, clamped.tx, clamped.ty);
+        }
+      },
+    })
+  ).current;
+
+  return (
+    <View
+      style={{ width, height, justifyContent: 'center', alignItems: 'center', overflow: 'hidden' }}
+      {...panResponder.panHandlers}
+    >
+      <Pressable onPress={handleTap}>
+        <Animated.View
+          style={{
+            width,
+            height,
+            transform: [
+              { translateX: txAnim },
+              { translateY: tyAnim },
+              { scale: scaleAnim },
+            ],
+          }}
+        >
+          <Image
+            source={{ uri, headers }}
+            style={{ width, height }}
+            contentFit="contain"
+            cachePolicy="memory-disk"
+            transition={120}
+            onLoadStart={() => {
+              setLoading(true);
+              setHasError(false);
+            }}
+            onLoadEnd={() => setLoading(false)}
+            onError={() => {
+              setLoading(false);
+              setHasError(true);
+            }}
+          />
+        </Animated.View>
+      </Pressable>
+
+      {loading ? (
+        <View style={styles.stateOverlay} pointerEvents="none">
+          <ActivityIndicator size="large" color="#FFFFFF" />
+        </View>
+      ) : null}
+
+      {hasError ? (
+        <View style={styles.stateOverlay} pointerEvents="none">
+          <Ionicons name="image-outline" size={40} color="rgba(255,255,255,0.65)" />
+          <Text style={styles.errorHint}>图片加载失败，可点击下方「原图」查看</Text>
+        </View>
+      ) : null}
+    </View>
+  );
 }
 
 export function ImageViewerModal({
@@ -49,16 +377,14 @@ export function ImageViewerModal({
 }: ImageViewerModalProps) {
   const insets = useSafeAreaInsets();
   const { width, height } = useWindowDimensions();
-  const lastTapRef = useRef(0);
-  const singleTapTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const pagerRef = useRef<FlatList<string>>(null);
+  const backdropOpacity = useRef(new Animated.Value(1)).current;
 
   const safeInitialIndex = Math.max(0, Math.min(initialIndex, Math.max(urls.length - 1, 0)));
   const [index, setIndex] = useState(safeInitialIndex);
   const [zoomed, setZoomed] = useState(false);
+  const [zoomToggleToken, setZoomToggleToken] = useState(0);
   const [saving, setSaving] = useState(false);
-  const [loadingIndices, setLoadingIndices] = useState<Record<number, boolean>>({});
-  const [errorIndices, setErrorIndices] = useState<Record<number, boolean>>({});
 
   const imageHeaders = useMemo(
     () => (refererUrl ? { Referer: refererUrl } : undefined),
@@ -69,48 +395,16 @@ export function ImageViewerModal({
     const nextIdx = Math.max(0, Math.min(initialIndex, Math.max(urls.length - 1, 0)));
     setIndex(nextIdx);
     setZoomed(false);
-    setLoadingIndices({});
-    setErrorIndices({});
+    backdropOpacity.setValue(1);
     if (visible && urls.length > 0) {
       requestAnimationFrame(() => {
         pagerRef.current?.scrollToIndex({ index: nextIdx, animated: false });
       });
     }
-  }, [initialIndex, urls, visible]);
-
-  useEffect(() => {
-    return () => {
-      if (singleTapTimerRef.current) {
-        clearTimeout(singleTapTimerRef.current);
-      }
-    };
-  }, []);
+  }, [backdropOpacity, initialIndex, urls, visible]);
 
   const currentUrl = urls[index] || '';
   const stageHeight = Math.max(height - 160, 320);
-
-  const handleImageTap = useCallback(() => {
-    const now = Date.now();
-    if (now - lastTapRef.current < 260) {
-      if (singleTapTimerRef.current) {
-        clearTimeout(singleTapTimerRef.current);
-        singleTapTimerRef.current = null;
-      }
-      setZoomed((z) => !z);
-      lastTapRef.current = 0;
-    } else {
-      lastTapRef.current = now;
-      if (singleTapTimerRef.current) {
-        clearTimeout(singleTapTimerRef.current);
-      }
-      singleTapTimerRef.current = setTimeout(() => {
-        singleTapTimerRef.current = null;
-        if (!zoomed) {
-          onClose();
-        }
-      }, 260);
-    }
-  }, [onClose, zoomed]);
 
   const jumpToIndex = useCallback(
     (nextIdx: number) => {
@@ -185,10 +479,15 @@ export function ImageViewerModal({
   return (
     <Modal visible={visible} transparent animationType="fade" onRequestClose={onClose}>
       <View style={styles.container}>
+        <Animated.View
+          pointerEvents="none"
+          style={[styles.backdrop, { opacity: backdropOpacity }]}
+        />
+
         <View style={[styles.topBar, { paddingTop: Math.max(insets.top, 12) }]}>
           <Text style={styles.counter}>
             {urls.length > 1 ? `${index + 1} / ${urls.length}` : '图片预览'}
-            {zoomed ? ' · 已放大 (双击还原)' : ' · 单击关闭 / 双击放大'}
+            {zoomed ? ' · 双指缩放 / 双击还原' : ' · 下滑关闭 / 双指缩放'}
           </Text>
           <TouchableOpacity onPress={onClose} style={styles.iconBtn}>
             <Ionicons name="close" size={26} color="#FFFFFF" />
@@ -211,67 +510,19 @@ export function ImageViewerModal({
               index: i,
             })}
             onMomentumScrollEnd={handleMomentumScrollEnd}
-            renderItem={({ item, index: itemIdx }) => {
-              const isCurrentZoomed = zoomed && itemIdx === index;
-              const isImgLoading = Boolean(loadingIndices[itemIdx]);
-              const isImgError = Boolean(errorIndices[itemIdx]);
-              return (
-                <View style={{ width, height: stageHeight, justifyContent: 'center' }}>
-                  <ScrollView
-                    horizontal={isCurrentZoomed}
-                    maximumZoomScale={3}
-                    minimumZoomScale={1}
-                    bouncesZoom
-                    showsHorizontalScrollIndicator={false}
-                    showsVerticalScrollIndicator={false}
-                    contentContainerStyle={styles.zoomContent}
-                  >
-                    <ScrollView
-                      scrollEnabled={isCurrentZoomed}
-                      showsVerticalScrollIndicator={false}
-                      contentContainerStyle={styles.zoomContent}
-                    >
-                      <Pressable onPress={handleImageTap}>
-                        <Image
-                          source={{ uri: item, headers: imageHeaders }}
-                          style={{
-                            width: isCurrentZoomed ? width * 2.2 : width,
-                            height: isCurrentZoomed ? stageHeight * 2.2 : stageHeight,
-                          }}
-                          contentFit="contain"
-                          cachePolicy="memory-disk"
-                          transition={120}
-                          onLoadStart={() => {
-                            setLoadingIndices((prev) => ({ ...prev, [itemIdx]: true }));
-                            setErrorIndices((prev) => ({ ...prev, [itemIdx]: false }));
-                          }}
-                          onLoadEnd={() => {
-                            setLoadingIndices((prev) => ({ ...prev, [itemIdx]: false }));
-                          }}
-                          onError={() => {
-                            setLoadingIndices((prev) => ({ ...prev, [itemIdx]: false }));
-                            setErrorIndices((prev) => ({ ...prev, [itemIdx]: true }));
-                          }}
-                        />
-                      </Pressable>
-                    </ScrollView>
-                  </ScrollView>
-
-                  {isImgLoading ? (
-                    <View style={styles.stateOverlay} pointerEvents="none">
-                      <ActivityIndicator size="large" color="#FFFFFF" />
-                    </View>
-                  ) : null}
-
-                  {isImgError ? (
-                    <View style={styles.stateOverlay} pointerEvents="none">
-                      <Ionicons name="image-outline" size={40} color="rgba(255,255,255,0.65)" />
-                      <Text style={styles.errorHint}>图片加载失败，可点击下方「原图」查看</Text>
-                    </View>
-                  ) : null}
-                </View>
-              );
-            }}
+            renderItem={({ item, index: itemIdx }) => (
+              <ZoomableSlide
+                uri={item}
+                headers={imageHeaders}
+                width={width}
+                height={stageHeight}
+                isActive={itemIdx === index}
+                zoomToggleToken={zoomToggleToken}
+                backdropOpacity={backdropOpacity}
+                onZoomStateChange={setZoomed}
+                onClose={onClose}
+              />
+            )}
           />
 
           {!zoomed && urls.length > 1 && index > 0 ? (
@@ -296,7 +547,7 @@ export function ImageViewerModal({
         <View style={[styles.bottomBar, { paddingBottom: Math.max(insets.bottom, 16) }]}>
           <TouchableOpacity
             style={styles.actionBtn}
-            onPress={() => setZoomed((z) => !z)}
+            onPress={() => setZoomToggleToken((t) => t + 1)}
           >
             <Ionicons
               name={zoomed ? 'contract-outline' : 'expand-outline'}
@@ -342,6 +593,13 @@ export function ImageViewerModal({
 const styles = StyleSheet.create({
   container: {
     flex: 1,
+  },
+  backdrop: {
+    position: 'absolute',
+    top: 0,
+    left: 0,
+    right: 0,
+    bottom: 0,
     backgroundColor: 'rgba(0,0,0,0.95)',
   },
   topBar: {
@@ -361,11 +619,6 @@ const styles = StyleSheet.create({
   },
   imageStage: {
     flex: 1,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  zoomContent: {
-    flexGrow: 1,
     alignItems: 'center',
     justifyContent: 'center',
   },

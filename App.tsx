@@ -85,6 +85,7 @@ function MainScreen() {
   const [pageTitle, setPageTitle] = useState('烧饼社区');
 
   const [canGoBack, setCanGoBack] = useState(false);
+  const [canGoForward, setCanGoForward] = useState(false);
   const [isLoading, setIsLoading] = useState(true);
   const [progress, setProgress] = useState(0);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
@@ -247,6 +248,7 @@ function MainScreen() {
 
   const handleNavigationStateChange = useCallback((navState: WebViewNavigation) => {
     setCanGoBack(navState.canGoBack);
+    setCanGoForward(Boolean(navState.canGoForward));
     if (navState.url) {
       setCurrentUrl(navState.url);
     }
@@ -331,6 +333,12 @@ function MainScreen() {
   const handleGoHome = useCallback(() => {
     navigateWeb(prefs.baseUrl);
   }, [navigateWeb, prefs.baseUrl]);
+
+  const handleGoForward = useCallback(() => {
+    if (canGoForward) {
+      webViewRef.current?.goForward();
+    }
+  }, [canGoForward]);
 
   const handleCopyLink = useCallback(async () => {
     const targetUrl = currentUrl || prefs.baseUrl;
@@ -507,7 +515,7 @@ function MainScreen() {
         ) : null}
       </View>
 
-      {/* 边缘半透明可拖动悬浮球 */}
+      {/* 边缘半透明可拖动悬浮球（双击快速回顶部） */}
       <FloatingMenuButton
         palette={palette}
         hasUpdateBadge={hasUpdate}
@@ -517,6 +525,10 @@ function MainScreen() {
           handleUpdatePrefs({ floatingBallSide: side, floatingBallYRatio: yRatio })
         }
         onPress={() => setSettingsVisible(true)}
+        onDoublePress={() => {
+          handleScrollToTop();
+          showToast('已返回顶部', 1200);
+        }}
       />
 
       <ToastHost palette={palette} />
@@ -529,11 +541,13 @@ function MainScreen() {
         pageTitle={pageTitle}
         currentVersion={currentVersion}
         hasUpdate={hasUpdate}
+        canGoForward={canGoForward}
         prefs={prefs}
         onClose={() => setSettingsVisible(false)}
         onUpdatePrefs={handleUpdatePrefs}
         onReload={handleReload}
         onGoHome={handleGoHome}
+        onGoForward={handleGoForward}
         onScrollToTop={handleScrollToTop}
         onCopyLink={handleCopyLink}
         onShare={handleShare}

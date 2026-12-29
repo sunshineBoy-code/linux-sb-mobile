@@ -15,8 +15,10 @@ import type { AppPalette } from '../theme/colors';
 
 const BUTTON_SIZE = 42;
 const EDGE_MARGIN = 12;
-const IDLE_OPACITY = 0.48;
+const IDLE_OPACITY = 0.52;
+const IDLE_TUCK_OFFSET = 18;
 const IDLE_DELAY_MS = 3200;
+const DOUBLE_TAP_WINDOW_MS = 230;
 
 interface FloatingMenuButtonProps {
   palette: AppPalette;
@@ -25,13 +27,14 @@ interface FloatingMenuButtonProps {
   yRatio: number;
   onPositionChange: (side: FloatingBallSide, yRatio: number) => void;
   onPress: () => void;
+  onDoublePress?: () => void;
 }
 
 /**
  * 极简边缘半透明悬浮球：
  * - 支持自由拖动，松手自动吸附到屏幕左侧或右侧边缘并记住位置
- * - 静止片刻自动降低透明度减少阅读遮挡，触碰立即恢复
- * - 轻点打开设置面板
+ * - 静止片刻自动降低透明度并半缩进边缘减少阅读遮挡，触碰立即恢复
+ * - 轻点打开设置面板，双击快速返回顶部
  */
 export function FloatingMenuButton({
   palette,
@@ -40,6 +43,7 @@ export function FloatingMenuButton({
   yRatio,
   onPositionChange,
   onPress,
+  onDoublePress,
 }: FloatingMenuButtonProps) {
   const { width, height } = useWindowDimensions();
   const insets = useSafeAreaInsets();
@@ -54,6 +58,8 @@ export function FloatingMenuButton({
   const boundsRef = useRef({ width, minY, maxY });
   boundsRef.current = { width, minY, maxY };
 
+  const sideRef = useRef<FloatingBallSide>(side);
+  sideRef.current = side;
   const posRef = useRef({ x: targetX, y: targetY });
   const dragStartRef = useRef({ x: targetX, y: targetY });
   const lastCommittedRef = useRef<{ side: FloatingBallSide; yRatio: number } | null>(null);
@@ -62,10 +68,15 @@ export function FloatingMenuButton({
 
   const pan = useRef(new Animated.ValueXY({ x: targetX, y: targetY })).current;
   const idleOpacity = useRef(new Animated.Value(1)).current;
+  const idleTuckX = useRef(new Animated.Value(0)).current;
   const idleTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const lastTapRef = useRef(0);
+  const singleTapTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const onPressRef = useRef(onPress);
   onPressRef.current = onPress;
+  const onDoublePressRef = useRef(onDoublePress);
+  onDoublePressRef.current = onDoublePress;
   const onPositionChangeRef = useRef(onPositionChange);
   onPositionChangeRef.current = onPositionChange;
 
@@ -74,39 +85,66 @@ export function FloatingMenuButton({
       clearTimeout(idleTimerRef.current);
     }
     if (hasUpdateBadgeRef.current) {
-      Animated.timing(idleOpacity, {
-        toValue: 1,
-        duration: 120,
-        useNativeDriver: true,
-      }).start();
+      Animated.parallel([
+        Animated.timing(idleOpacity, {
+          toValue: 1,
+          duration: 120,
+          useNativeDriver: true,
+        }),
+        Animated.spring(idleTuckX, {
+          toValue: 0,
+          useNativeDriver: true,
+          friction: 7,
+          tension: 80,
+        }),
+      ]).start();
       return;
     }
     idleTimerRef.current = setTimeout(() => {
       if (hasUpdateBadgeRef.current) return;
-      Animated.timing(idleOpacity, {
-        toValue: IDLE_OPACITY,
-        duration: 280,
-        useNativeDriver: true,
-      }).start();
+      const tuckDir = sideRef.current === 'left' ? -IDLE_TUCK_OFFSET : IDLE_TUCK_OFFSET;
+      Animated.parallel([
+        Animated.timing(idleOpacity, {
+          toValue: IDLE_OPACITY,
+          duration: 280,
+          useNativeDriver: true,
+        }),
+        Animated.timing(idleTuckX, {
+          toValue: tuckDir,
+          duration: 280,
+          useNativeDriver: true,
+        }),
+      ]).start();
     }, IDLE_DELAY_MS);
-  }, [idleOpacity]);
+  }, [idleOpacity, idleTuckX]);
 
   const wakeUp = useCallback(() => {
     if (idleTimerRef.current) {
       clearTimeout(idleTimerRef.current);
     }
-    Animated.timing(idleOpacity, {
-      toValue: 1,
-      duration: 120,
-      useNativeDriver: true,
-    }).start();
-  }, [idleOpacity]);
+    Animated.parallel([
+      Animated.timing(idleOpacity, {
+        toValue: 1,
+        duration: 120,
+        useNativeDriver: true,
+      }),
+      Animated.spring(idleTuckX, {
+        toValue: 0,
+        useNativeDriver: true,
+        friction: 7,
+        tension: 90,
+      }),
+    ]).start();
+  }, [idleOpacity, idleTuckX]);
 
   useEffect(() => {
     scheduleIdleDim();
     return () => {
       if (idleTimerRef.current) {
         clearTimeout(idleTimerRef.current);
+      }
+      if (singleTapTimerRef.current) {
+        clearTimeout(singleTapTimerRef.current);
       }
     };
   }, [hasUpdateBadge, scheduleIdleDim]);
@@ -155,7 +193,28 @@ export function FloatingMenuButton({
           if (Platform.OS !== 'web') {
             Haptics.selectionAsync().catch(() => {});
           }
-          onPressRef.current();
+          if (!onDoublePressRef.current) {
+            onPressRef.current();
+            return;
+          }
+          const now = Date.now();
+          if (now - lastTapRef.current < DOUBLE_TAP_WINDOW_MS) {
+            if (singleTapTimerRef.current) {
+              clearTimeout(singleTapTimerRef.current);
+              singleTapTimerRef.current = null;
+            }
+            lastTapRef.current = 0;
+            onDoublePressRef.current();
+          } else {
+            lastTapRef.current = now;
+            if (singleTapTimerRef.current) {
+              clearTimeout(singleTapTimerRef.current);
+            }
+            singleTapTimerRef.current = setTimeout(() => {
+              singleTapTimerRef.current = null;
+              onPressRef.current();
+            }, DOUBLE_TAP_WINDOW_MS);
+          }
           return;
         }
         const nextSide: FloatingBallSide =
@@ -168,6 +227,7 @@ export function FloatingMenuButton({
         const span = Math.max(1, b.maxY - b.minY);
         const nextRatio = Math.min(1, Math.max(0, (snapY - b.minY) / span));
 
+        sideRef.current = nextSide;
         posRef.current = { x: snapX, y: snapY };
         lastCommittedRef.current = { side: nextSide, yRatio: nextRatio };
         onPositionChangeRef.current(nextSide, nextRatio);
@@ -188,7 +248,10 @@ export function FloatingMenuButton({
         styles.wrapper,
         {
           opacity: idleOpacity,
-          transform: pan.getTranslateTransform(),
+          transform: [
+            ...pan.getTranslateTransform(),
+            { translateX: idleTuckX },
+          ],
         },
       ]}
       {...panResponder.panHandlers}

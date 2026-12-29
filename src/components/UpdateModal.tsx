@@ -14,6 +14,7 @@ import { Ionicons } from '@expo/vector-icons';
 import * as Linking from 'expo-linking';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import {
+  GITHUB_RELEASES_PAGE_URL,
   startInAppApkUpdate,
   type ApkDownloadHandle,
   type ApkDownloadProgress,
@@ -91,7 +92,7 @@ export function UpdateModal({
       latestRelease.downloadUrl.toLowerCase().endsWith('.apk')
   );
 
-  const handleInAppUpdate = async () => {
+  const handleInAppUpdate = async (useMirror = false) => {
     if (!latestRelease || downloading) return;
     if (!canInAppApkInstall) {
       handleBrowserDownload(latestRelease.downloadUrl);
@@ -110,7 +111,8 @@ export function UpdateModal({
     const handle = startInAppApkUpdate(
       latestRelease.downloadUrl,
       latestRelease.version,
-      (info) => setDownloadProgress(info)
+      (info) => setDownloadProgress(info),
+      { useMirror }
     );
     downloadHandleRef.current = handle;
 
@@ -120,7 +122,11 @@ export function UpdateModal({
     } catch (err) {
       const msg = err instanceof Error ? err.message : '下载失败';
       if (msg !== '下载已取消') {
-        setDownloadError(`${msg}，可改用浏览器下载`);
+        setDownloadError(
+          useMirror
+            ? `${msg}，建议改用浏览器下载`
+            : `${msg}，可尝试加速线路或浏览器下载`
+        );
       }
     } finally {
       downloadHandleRef.current = null;
@@ -260,7 +266,7 @@ export function UpdateModal({
 
                   <TouchableOpacity
                     style={[styles.primaryBtn, { backgroundColor: palette.accent }]}
-                    onPress={handleInAppUpdate}
+                    onPress={() => handleInAppUpdate(false)}
                   >
                     <Ionicons name="download-outline" size={18} color="#FFFFFF" />
                     <Text style={styles.primaryBtnText}>
@@ -271,6 +277,24 @@ export function UpdateModal({
                           : '下载新版本 APK'}
                     </Text>
                   </TouchableOpacity>
+
+                  {canInAppApkInstall && downloadError ? (
+                    <TouchableOpacity
+                      style={[
+                        styles.mirrorBtn,
+                        {
+                          borderColor: palette.accent,
+                          backgroundColor: palette.accentSoft,
+                        },
+                      ]}
+                      onPress={() => handleInAppUpdate(true)}
+                    >
+                      <Ionicons name="flash-outline" size={16} color={palette.accent} />
+                      <Text style={[styles.mirrorBtnText, { color: palette.accent }]}>
+                        使用加速线路重试下载
+                      </Text>
+                    </TouchableOpacity>
+                  ) : null}
 
                   <View style={styles.secondaryRow}>
                     {canInAppApkInstall ? (
@@ -330,9 +354,21 @@ export function UpdateModal({
                   </TouchableOpacity>
                 </View>
                 {statusMessage ? (
-                  <Text style={[styles.statusText, { color: palette.textMuted }]}>
-                    {statusMessage}
-                  </Text>
+                  <>
+                    <Text style={[styles.statusText, { color: palette.textMuted }]}>
+                      {statusMessage}
+                    </Text>
+                    {/(失败|限制|无法连接)/.test(statusMessage) ? (
+                      <TouchableOpacity
+                        onPress={() => handleBrowserDownload(GITHUB_RELEASES_PAGE_URL)}
+                        style={styles.releaseLinkBtn}
+                      >
+                        <Text style={[styles.releaseLinkText, { color: palette.accent }]}>
+                          前往 GitHub Releases 页面查看 →
+                        </Text>
+                      </TouchableOpacity>
+                    ) : null}
+                  </>
                 ) : (
                   <Text style={[styles.statusText, { color: palette.textMuted }]}>
                     有新版本发布时，此处将自动显示「软件内下载并安装」按钮。
@@ -513,6 +549,27 @@ const styles = StyleSheet.create({
   primaryBtnText: {
     color: '#FFFFFF',
     fontSize: 15,
+    fontWeight: '600',
+  },
+  mirrorBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+    paddingVertical: 10,
+    borderRadius: 10,
+    borderWidth: 1,
+  },
+  mirrorBtnText: {
+    fontSize: 13.5,
+    fontWeight: '600',
+  },
+  releaseLinkBtn: {
+    marginTop: 6,
+    alignSelf: 'flex-start',
+  },
+  releaseLinkText: {
+    fontSize: 12.5,
     fontWeight: '600',
   },
   secondaryRow: {

@@ -25,11 +25,13 @@ interface SettingsModalProps {
   pageTitle: string;
   currentVersion: string;
   hasUpdate: boolean;
+  canGoForward: boolean;
   prefs: UserPreferences;
   onClose: () => void;
   onUpdatePrefs: (next: Partial<UserPreferences>) => void;
   onReload: () => void;
   onGoHome: () => void;
+  onGoForward: () => void;
   onScrollToTop: () => void;
   onCopyLink: () => void;
   onShare: () => void;
@@ -58,11 +60,13 @@ export function SettingsModal({
   pageTitle,
   currentVersion,
   hasUpdate,
+  canGoForward,
   prefs,
   onClose,
   onUpdatePrefs,
   onReload,
   onGoHome,
+  onGoForward,
   onScrollToTop,
   onCopyLink,
   onShare,
@@ -179,6 +183,28 @@ export function SettingsModal({
               </View>
 
               <View style={styles.quickRow}>
+                <TouchableOpacity
+                  disabled={!canGoForward}
+                  style={[
+                    styles.quickItem,
+                    {
+                      backgroundColor: palette.surfaceSecondary,
+                      opacity: canGoForward ? 1 : 0.45,
+                    },
+                  ]}
+                  onPress={() => {
+                    onClose();
+                    onGoForward();
+                  }}
+                >
+                  <Ionicons
+                    name="arrow-forward-outline"
+                    size={20}
+                    color={canGoForward ? palette.accent : palette.textMuted}
+                  />
+                  <Text style={[styles.quickLabel, { color: palette.text }]}>前进</Text>
+                </TouchableOpacity>
+
                 <TouchableOpacity
                   style={[styles.quickItem, { backgroundColor: palette.surfaceSecondary }]}
                   onPress={() => {
