@@ -69,6 +69,7 @@ export function FloatingMenuButton({
   const pan = useRef(new Animated.ValueXY({ x: targetX, y: targetY })).current;
   const idleOpacity = useRef(new Animated.Value(1)).current;
   const idleTuckX = useRef(new Animated.Value(0)).current;
+  const combinedTranslateX = useRef(Animated.add(pan.x, idleTuckX)).current;
   const idleTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const lastTapRef = useRef(0);
   const singleTapTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -249,8 +250,8 @@ export function FloatingMenuButton({
         {
           opacity: idleOpacity,
           transform: [
-            ...pan.getTranslateTransform(),
-            { translateX: idleTuckX },
+            { translateX: combinedTranslateX },
+            { translateY: pan.y },
           ],
         },
       ]}
