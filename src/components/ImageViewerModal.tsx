@@ -20,7 +20,7 @@ import {
 import { Ionicons } from '@expo/vector-icons';
 import * as Clipboard from 'expo-clipboard';
 import { File, Paths } from 'expo-file-system';
-import { Image } from 'expo-image';
+import { Image, type ImageLoadEventData } from 'expo-image';
 import * as Linking from 'expo-linking';
 import { Asset, requestPermissionsAsync } from 'expo-media-library';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -95,6 +95,11 @@ function ZoomableSlide({
 
   const dimsRef = useRef({ width, height });
   dimsRef.current = { width, height };
+  const naturalSizeRef = useRef<{ width: number; height: number } | null>(null);
+
+  useEffect(() => {
+    naturalSizeRef.current = null;
+  }, [uri]);
 
   const onZoomStateChangeRef = useRef(onZoomStateChange);
   onZoomStateChangeRef.current = onZoomStateChange;
@@ -102,8 +107,20 @@ function ZoomableSlide({
   onCloseRef.current = onClose;
 
   const clampOffset = useCallback((tx: number, ty: number, s: number) => {
-    const maxX = Math.max(0, (dimsRef.current.width * (s - 1)) / 2);
-    const maxY = Math.max(0, (dimsRef.current.height * (s - 1)) / 2);
+    const containerW = dimsRef.current.width;
+    const containerH = dimsRef.current.height;
+    let fittedW = containerW;
+    let fittedH = containerH;
+
+    const natural = naturalSizeRef.current;
+    if (natural && natural.width > 0 && natural.height > 0 && containerW > 0 && containerH > 0) {
+      const fitScale = Math.min(containerW / natural.width, containerH / natural.height);
+      fittedW = natural.width * fitScale;
+      fittedH = natural.height * fitScale;
+    }
+
+    const maxX = Math.max(0, (fittedW * s - containerW) / 2);
+    const maxY = Math.max(0, (fittedH * s - containerH) / 2);
     return {
       tx: Math.max(-maxX, Math.min(maxX, tx)),
       ty: Math.max(-maxY, Math.min(maxY, ty)),
@@ -347,6 +364,12 @@ function ZoomableSlide({
               setLoading(true);
               setHasError(false);
             }}
+            onLoad={(event: ImageLoadEventData) => {
+              const { width: natW, height: natH } = event.source;
+              if (natW > 0 && natH > 0) {
+                naturalSizeRef.current = { width: natW, height: natH };
+              }
+            }}
             onLoadEnd={() => setLoading(false)}
             onError={() => {
               setLoading(false);
@@ -389,6 +412,7 @@ export function ImageViewerModal({
   const [zoomed, setZoomed] = useState(false);
   const [zoomToggleToken, setZoomToggleToken] = useState(0);
   const [saving, setSaving] = useState(false);
+  const [measuredStageHeight, setMeasuredStageHeight] = useState(0);
 
   const imageHeaders = useMemo(
     () => (refererUrl ? { Referer: refererUrl } : undefined),
@@ -408,7 +432,7 @@ export function ImageViewerModal({
   }, [backdropOpacity, initialIndex, urls, visible]);
 
   const currentUrl = urls[index] || '';
-  const stageHeight = Math.max(height - 160, 320);
+  const stageHeight = measuredStageHeight > 0 ? measuredStageHeight : Math.max(height - 160, 320);
 
   const jumpToIndex = useCallback(
     (nextIdx: number) => {
@@ -517,7 +541,15 @@ export function ImageViewerModal({
           </TouchableOpacity>
         </View>
 
-        <View style={styles.imageStage}>
+        <View
+          style={styles.imageStage}
+          onLayout={(e) => {
+            const nextH = Math.floor(e.nativeEvent.layout.height);
+            if (nextH > 0 && Math.abs(nextH - measuredStageHeight) > 1) {
+              setMeasuredStageHeight(nextH);
+            }
+          }}
+        >
           <FlatList
             ref={pagerRef}
             data={urls}
